@@ -58,6 +58,9 @@ export interface AdPillar {
   // UI state management
   stories?: Story[];
   isGeneratingStories?: boolean;
+  isEvaluatingStories?: boolean;   // Story evaluation running for this pillar
+  evaluationError?: string;        // Shown under the Evaluate button when a run fails
+  evaluationSaveStatus?: 'saving' | 'saved' | 'failed'; // Saving the latest run to Airtable (via n8n)
   isEditing?: boolean;
   originalPillar?: AdPillar;
 
@@ -142,6 +145,54 @@ export interface Story {
   isTranslating?: boolean; // For translation loading state
   isSelected?: boolean; // For selecting stories in Export Brief
   error?: string; // Local error message
+  evaluation?: StoryEvaluation; // Latest story evaluation (kept in the browser only)
+}
+
+// ---------------------------------------------------------------------------
+// STORY EVALUATIONS
+// Keys match the two agent schemas in "SparQ story evals test (5)" exactly.
+// ---------------------------------------------------------------------------
+
+export type HygieneStatus = 'PASS' | 'NEEDS DISCLAIMER' | 'FAIL';
+
+export interface HygieneEvaluation {
+  regulation?: { status: HygieneStatus; reason?: string; regulation_cited?: string; disclaimer_wording?: string };
+  denigration?: { status: 'PASS' | 'FAIL'; reason?: string; suggested_fix?: string };
+  disclaimers_and_substantiation?: { status: HygieneStatus; reason?: string; disclaimer_wording?: string };
+  hygiene_overall?: HygieneStatus; // returned by the agent, not shown
+}
+
+export interface PositioningEvaluation {
+  positioning_fit?: { score: number; what_fits?: string; what_pulls_against?: string[] };
+  priority_message?: { score: number; what_lands?: string; what_is_missing?: string[]; coverage?: 'full' | 'partial' | 'no' };
+}
+
+export interface CreativeEvaluation {
+  creative_quality?: {
+    resonance_with_tg?: { score: number; note?: string };
+    brand_recall?: { score: number; note?: string };
+    overall?: number;
+  };
+  production_load?: {
+    characters?: number; locations?: number; scenes?: number; shots?: number; transitions?: number;
+    complexity?: 'Low' | 'Medium' | 'High';
+    what_drives_the_count?: string;
+    visual_clarity?: { rating?: 'High' | 'Medium' | 'Low'; what_is_vague?: string[] };
+  };
+  language_check?: { has_errors?: boolean; errors?: { written?: string; issue?: string; correct?: string }[] };
+}
+
+export interface StoryEvaluation {
+  story_number: number;
+  story_title: string;
+  hygiene?: HygieneEvaluation;        // absent if the hygiene call failed
+  positioning?: PositioningEvaluation; // absent if the qualitative call failed
+  creative?: CreativeEvaluation;       // absent if the qualitative call failed
+  hygieneError?: string;
+  qualitativeError?: string;
+  evaluatedAt: string;   // ISO time, shown as "Graded …"
+  model: string;
+  gradedScript: string;  // the exact script text graded, to spot edits made afterwards
 }
 
 

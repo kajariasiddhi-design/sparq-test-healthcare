@@ -7,11 +7,12 @@
  * - Manages version history so you can go back to previous versions of a story.
  */
 
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useRef } from 'react';
 import { AdPillar, Story, Frame, BrandDescriptionResponse } from '../types';
 import { callGemini3, callGeminiAudio, callGeminiFlashLite } from '../utils/api';
-import { GEMINI_API_KEY, WEBHOOK_ACTIONS } from '../constants';
+import { GEMINI_API_KEY, OPENROUTER_API_KEY, WEBHOOK_ACTIONS } from '../constants';
 import { extractArrayFromWebhookResponse, getTargetAudience } from '../utils';
+import { buildEvaluationInputs, buildEvaluationRecord, getDisplayedStory, positioningText, runStoryEvaluation, scriptFingerprint } from '../utils/evaluation';
 
 interface UsePillarOperationsProps {
     getFullContext: () => any;
@@ -36,7 +37,12 @@ export const usePillarOperations = ({
     worlds,
     selectedWorld
 }: UsePillarOperationsProps) => {
-    const [adPillars, setAdPillars] = useState<AdPillar[]>(initialAdPillars);
+    // A run cut short by a reload can't finish, so never restore its spinner
+    const [adPillars, setAdPillars] = useState<AdPillar[]>(() => initialAdPillars.map(p => (
+        p.isEvaluatingStories || p.evaluationSaveStatus
+            ? { ...p, isEvaluatingStories: false, evaluationSaveStatus: undefined }
+            : p
+    )));
     const [isAnalyzingPillars, setIsAnalyzingPillars] = useState(false);
     const [isGeneratingPillars, setIsGeneratingPillars] = useState(false);
 
@@ -141,6 +147,106 @@ Output JSON only (no markdown):
             setAdPillars(prev => prev.map((p, i) => i === pillarIndex ? { ...p, isGeneratingStories: false } : p));
         }
     }, [adPillars, sendToWebhook, getFullContext]);
+
+    /**
+     * Sends one evaluation run to n8n (action "save_evaluation"), which adds a row to the
+     * category's Airtable base. Called directly rather than through sendToWebhook so a failed
+     * save never cancels other requests or raises the app-wide error banner; the grades are
+     * already on screen either way. Returns whether n8n accepted it.
+     */
+    // The last unsaved evaluation per pillar, so a failed save can be retried without re-grading
+    const pendingEvaluationSaves = useRef<Record<number, { formData: Record<string, string>; sessionId: string }>>({});
+
+    const saveEvaluationRecord = useCallback(async (formData: Record<string, string>, sessionId: string): Promise<boolean> => {
+        try {
+            const response = await fetch(getWebhookUrl(isTestMode ? 'test' : 'prod'), {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    action: WEBHOOK_ACTIONS.SAVE_EVALUATION,
+                    form_data: formData,
+                    session_id: sessionId,
+                    "App Session ID": sessionId,
+                    "app_session_id": sessionId,
+                }),
+            });
+            if (!response.ok) {
+                console.error('Saving the evaluation failed', response.status, await response.text().catch(() => ''));
+                return false;
+            }
+            return true;
+        } catch (err) {
+            console.error('Saving the evaluation failed', err);
+            return false;
+        }
+    }, [getWebhookUrl, isTestMode]);
+
+    /**
+     * Grades every story in the pillar, using the version on screen (edits included), and
+     * stores the result on each story. Runs in the browser through OpenRouter, not n8n.
+     */
+    const handleEvaluateStories = useCallback(async (pillarIndex: number) => {
+        const pillar = adPillars[pillarIndex];
+        const stories = pillar?.stories || [];
+        if (!stories.length || pillar.isEvaluatingStories) return;
+
+        // Each story's original identifies it at the end, even if stories were added meanwhile
+        const identity = (s: Story) => scriptFingerprint(s.originalStory || s);
+        const ids = stories.map(identity);
+
+        setAdPillars(prev => prev.map((p, i) => i === pillarIndex ? { ...p, isEvaluatingStories: true, evaluationError: undefined, evaluationSaveStatus: undefined } : p));
+        try {
+            const context = getFullContext();
+            const inputs = buildEvaluationInputs(context, positioningText(brandDescriptionResponse?.positioning));
+            const graded = stories.map(getDisplayedStory);
+            const results = await runStoryEvaluation(graded, inputs, OPENROUTER_API_KEY);
+            setAdPillars(prev => prev.map((p, i) => {
+                if (i !== pillarIndex) return p;
+                const current = p.stories || [];
+                const sameCount = current.length === stories.length;
+                const updated = current.map((s, sIdx) => {
+                    let at = ids.indexOf(identity(s));
+                    if (at === -1 && sameCount) at = sIdx; // e.g. editing started mid-run, which resets originalStory
+                    return at === -1 ? s : { ...s, evaluation: results[at] };
+                });
+                return { ...p, stories: updated, isEvaluatingStories: false, evaluationSaveStatus: 'saving' };
+            }));
+
+            // Keep a record in Airtable: one row per run, the stories as graded plus the grades
+            const pillarName = pillar.pillar_name || pillar.pillar_id || pillar.name || '';
+            const record = buildEvaluationRecord(graded, results, inputs, pillarName);
+            const payload = {
+                formData: {
+                    category: context?.category || '',
+                    'Brand Name': inputs.brandName,
+                    pillar: pillarName,
+                    story: record.story,
+                    evaluations: record.evaluations,
+                },
+                sessionId: context?.['App Session ID'] || '',
+            };
+            pendingEvaluationSaves.current[pillarIndex] = payload;
+            const saved = await saveEvaluationRecord(payload.formData, payload.sessionId);
+            if (saved) delete pendingEvaluationSaves.current[pillarIndex];
+            setAdPillars(prev => prev.map((p, i) => i === pillarIndex ? { ...p, evaluationSaveStatus: saved ? 'saved' : 'failed' } : p));
+        } catch (err) {
+            console.error('Story evaluation failed', err);
+            const message = err instanceof Error ? err.message : 'Unknown error';
+            setAdPillars(prev => prev.map((p, i) => i === pillarIndex
+                ? { ...p, isEvaluatingStories: false, evaluationError: `Could not evaluate the stories. ${message}` }
+                : p));
+        }
+    }, [adPillars, getFullContext, brandDescriptionResponse, saveEvaluationRecord]);
+
+    /** Tries the Airtable save again for a run whose save failed, without re-grading. */
+    const handleRetryEvaluationSave = useCallback(async (pillarIndex: number) => {
+        const payload = pendingEvaluationSaves.current[pillarIndex];
+        if (!payload) return;
+        setAdPillars(prev => prev.map((p, i) => i === pillarIndex ? { ...p, evaluationSaveStatus: 'saving' } : p));
+        const saved = await saveEvaluationRecord(payload.formData, payload.sessionId);
+        if (saved) delete pendingEvaluationSaves.current[pillarIndex];
+        setAdPillars(prev => prev.map((p, i) => i === pillarIndex ? { ...p, evaluationSaveStatus: saved ? 'saved' : 'failed' } : p));
+    }, [saveEvaluationRecord]);
 
     const handleFreestyleStory = useCallback(async (pillarIndex: number, userPrompt: string) => {
         setAdPillars(prev => prev.map((p, i) => i === pillarIndex ? { ...p, isGeneratingStories: true } : p));
@@ -539,6 +645,8 @@ Output JSON only (no markdown):
         handleRecommendPillars,
         handleClearRecommendations,
         handleGenerateStories,
+        handleEvaluateStories,
+        handleRetryEvaluationSave,
         handleFreestyleStory,
         handleUpdatePillar,
         handleTranslateStory,

@@ -31,6 +31,7 @@ export const WEBHOOK_ACTIONS = {
   GENERATE_WORLDS: 'generate_worlds',
   SAVE_SELECTED_PILLARS: 'save_pillars',
   SAVE_ENHANCED_POSITIONING: 'save_enhanced_positioning',
+  SAVE_EVALUATION: 'save_evaluation',
 };
 
 
@@ -177,6 +178,9 @@ export const ACCESS_LEVELS = {
 } as const;
 
 export type AccessLevel = typeof ACCESS_LEVELS[keyof typeof ACCESS_LEVELS];
+
+/** Accounts that can reach story generation. Story evaluations follow this same rule. */
+export const canAccessStoryStage = (level: AccessLevel): boolean => level === ACCESS_LEVELS.FULL;
 
 export const SALESPERSON_ACCESS: Record<string, AccessLevel> = {
   'Krithika Narayanan': ACCESS_LEVELS.FULL,

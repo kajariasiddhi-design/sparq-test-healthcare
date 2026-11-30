@@ -10,8 +10,10 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { AdPillar, Story, Language, Frame } from '../types';
 import { translations } from '../data/translations'; import { addTranslations } from '../data/translation-utils';
-import { AccessLevel, ACCESS_LEVELS } from '../constants';
+import { AccessLevel, ACCESS_LEVELS, canAccessStoryStage } from '../constants';
 import { TextArea, TextInput, TranslatedText, Label } from './FormElements.tsx';
+import { getDisplayedStory } from '../utils/evaluation';
+import StoryEvaluations from './StoryEvaluations';
 
 interface AdCreativeProps {
     adPillars: AdPillar[];
@@ -42,6 +44,8 @@ interface AdCreativeProps {
     isSavingPillars?: boolean;
     pillarSaveSuccess?: boolean;
     accessLevel: AccessLevel;
+    handleEvaluateStories?: (pIdx: number) => void;
+    handleRetryEvaluationSave?: (pIdx: number) => void;
 }
 
 const INDIAN_LANGUAGES = [
@@ -234,8 +238,19 @@ const AdCreative: React.FC<AdCreativeProps> = ({
     onFreestyleStory, handleRecommendPillars, isAnalyzingPillars, handleClearRecommendations,
     handleTranslateStory, handleTranscribeAudio, handleSaveSelectedPillars,
     isSavingPillars, pillarSaveSuccess,
-    accessLevel
+    accessLevel, handleEvaluateStories, handleRetryEvaluationSave
 }) => {
+    const [activeStoryTab, setActiveStoryTab] = useState<number | null>(null);
+    // Pillars whose Evaluations section was opened in this session (by Evaluate or "Show last
+    // evaluation"). Not persisted on purpose: stored grades stay hidden after a reload until asked for.
+    const [openEvaluations, setOpenEvaluations] = useState<Set<number>>(new Set());
+    const openEvaluation = (pIdx: number) => setOpenEvaluations(prev => new Set(prev).add(pIdx));
+
+    // New pillars mean new stories, so earlier evaluations no longer apply
+    const pillarNamesKey = adPillars.map(p => p.pillar_name || p.pillar_id || p.name || '').join('|');
+    useEffect(() => {
+        setOpenEvaluations(new Set());
+    }, [pillarNamesKey]);
     const [copiedItemId, setCopiedItemId] = useState<string | null>(null);
     const [updateRequests, setUpdateRequests] = useState<Record<string, string>>({});
     const [isRecording, setIsRecording] = useState<string | null>(null); // storyId of currently recording story
@@ -365,6 +380,7 @@ const AdCreative: React.FC<AdCreativeProps> = ({
 
     const submitCustomStory = () => {
         if (customStoryPillarIndex !== null && customStoryPrompt && onFreestyleStory) {
+            setActiveStoryTab(customStoryPillarIndex);
             onFreestyleStory(customStoryPillarIndex, customStoryPrompt);
             setIsCustomStoryModalOpen(false);
         }
@@ -416,7 +432,15 @@ const AdCreative: React.FC<AdCreativeProps> = ({
     };
 
     // Collect all stories
-    const allStories = adPillars.flatMap((p, pIdx) => (p.stories || []).map((s, sIdx) => ({ ...s, pIdx, sIdx, pillarName: p.pillar_name || p.pillar_id || p.name })));
+    const pillarLabel = (p?: AdPillar) => (p && (p.pillar_name || p.pillar_id || p.name || p.maslow_level)) || 'Untitled Pillar';
+    const allStories = adPillars.flatMap((p, pIdx) => (p.stories || []).map((s, sIdx) => ({ ...s, pIdx, sIdx, pillarName: pillarLabel(p) })));
+
+    // One tab per pillar that has stories (or is generating them)
+    const storyTabs = adPillars
+        .map((p, pIdx) => ({ pIdx, name: pillarLabel(p), count: p.stories?.length || 0, isGenerating: !!p.isGeneratingStories }))
+        .filter(t => t.count > 0 || t.isGenerating);
+    const currentTab = storyTabs.some(t => t.pIdx === activeStoryTab) ? activeStoryTab : (storyTabs[0]?.pIdx ?? null);
+    const tabStories = allStories.filter(s => s.pIdx === currentTab);
 
     return (
         <>
@@ -609,7 +633,7 @@ const AdCreative: React.FC<AdCreativeProps> = ({
                                         <div className="mt-auto space-y-2">
                                             {accessLevel === ACCESS_LEVELS.FULL && (
                                                 <button
-                                                    onClick={() => handleGenerateStories(pIdx)}
+                                                    onClick={() => { setActiveStoryTab(pIdx); handleGenerateStories(pIdx); }}
                                                     disabled={pillar.isGeneratingStories}
                                                     className={`w-full py-2.5 border text-sm font-bold rounded-lg shadow-sm transition-colors flex justify-center items-center ${isRecommended
                                                         ? 'border-emerald-700 text-emerald-700 bg-white hover:bg-emerald-700 hover:text-white disabled:bg-slate-200 disabled:text-slate-500 disabled:border-slate-200'
@@ -630,28 +654,55 @@ const AdCreative: React.FC<AdCreativeProps> = ({
             </div>
 
             {/* Generated Stories Section */}
-            {allStories.length > 0 && (
+            {storyTabs.length > 0 && (
                 <div className="mt-12 pt-8 border-t border-slate-200">
                     <h3 className="text-2xl font-bold text-slate-800 mb-6">Generated Stories</h3>
+
+                    {/* One tab per pillar, styled like the Evaluations tabs */}
+                    <div role="tablist" aria-label="Stories by pillar" className="flex items-end gap-2 overflow-x-auto">
+                        {storyTabs.map(tab => {
+                            const isActive = tab.pIdx === currentTab;
+                            return (
+                                <button
+                                    key={tab.pIdx}
+                                    type="button"
+                                    role="tab"
+                                    aria-selected={isActive}
+                                    onClick={() => setActiveStoryTab(tab.pIdx)}
+                                    className={`relative -mb-px shrink-0 min-w-[180px] px-5 pt-3 pb-3 text-left rounded-t-xl border transition-colors ${isActive
+                                        ? 'z-10 bg-white border-slate-200 border-b-white border-t-2 border-t-emerald-700 hover:border-slate-200 hover:border-b-white hover:border-t-emerald-700'
+                                        : 'bg-slate-50 border-slate-200 hover:bg-slate-100 hover:border-slate-200'
+                                        }`}
+                                >
+                                    <span className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                                        P{tab.pIdx + 1} - {tab.isGenerating ? 'Generating' : `${tab.count} ${tab.count === 1 ? 'story' : 'stories'}`}
+                                        {tab.isGenerating && <span className="loader border-emerald-600 border-t-transparent w-3 h-3"></span>}
+                                    </span>
+                                    <span className="mt-1 flex items-center gap-2">
+                                        <span className={`text-base font-bold ${isActive ? 'text-slate-900' : 'text-slate-500'}`}>{tab.name}</span>
+                                    </span>
+                                </button>
+                            );
+                        })}
+                    </div>
+
+                    <div role="tabpanel" className="border border-slate-200 rounded-b-xl rounded-tr-xl bg-white p-4 sm:p-6">
+                    {tabStories.length === 0 && (
+                        <div className="flex items-center justify-center gap-3 p-12 text-slate-500" role="status">
+                            <div className="loader border-emerald-600 border-t-transparent w-6 h-6"></div>
+                            Generating stories...
+                        </div>
+                    )}
+
                     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                        {allStories.map((story, index) => {
+                        {tabStories.map((story) => {
                             const storyId = `story-${story.pIdx}-${story.sIdx}`;
-
-                            // DETERMINING WHAT STORY CONTENT TO DISPLAY
-                            // Prioritize viewing original if toggled
-                            // Otherwise, use currentVersionIndex to pick from versions array if viewing an older version
-                            let storyToDisplay = story;
-                            if (story.isViewingOriginal && story.originalStory) {
-                                storyToDisplay = story.originalStory;
-                            } else if (story.currentVersionIndex !== undefined && story.currentVersionIndex !== -1 && story.versions && story.versions[story.currentVersionIndex]) {
-                                storyToDisplay = story.versions[story.currentVersionIndex];
-                            }
-
+                            const storyToDisplay = getDisplayedStory(story);
                             if (!storyToDisplay) return null;
 
                             return (
                                 <div
-                                    key={index}
+                                    key={storyId}
                                     className={`p-4 rounded-lg border shadow-sm flex flex-col transition-all duration-200 ${
                                         story.isSelected
                                             ? 'bg-indigo-50 border-indigo-500 ring-2 ring-indigo-300'
@@ -672,6 +723,14 @@ const AdCreative: React.FC<AdCreativeProps> = ({
                                             <div className="text-xs text-slate-500 uppercase font-bold tracking-wider">
                                                 {story.pillarName}
                                             </div>
+                                            {adPillars[story.pIdx]?.isEvaluatingStories ? (
+                                                <span className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-emerald-700">
+                                                    <span className="loader border-emerald-600 border-t-transparent w-3 h-3"></span>
+                                                    Evaluating…
+                                                </span>
+                                            ) : story.evaluation && openEvaluations.has(story.pIdx) ? (
+                                                <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">✓ Evaluated</span>
+                                            ) : null}
                                         </div>
                                         {accessLevel === ACCESS_LEVELS.FULL && (
                                             <select
@@ -800,6 +859,22 @@ const AdCreative: React.FC<AdCreativeProps> = ({
                             );
                         })}
                     </div >
+
+                    {/* Evaluations: under this pillar's stories */}
+                    {canAccessStoryStage(accessLevel) && handleEvaluateStories && currentTab !== null && tabStories.length > 0 && (
+                        <StoryEvaluations
+                            pIdx={currentTab}
+                            stories={tabStories}
+                            isEvaluating={!!adPillars[currentTab]?.isEvaluatingStories}
+                            evaluationError={adPillars[currentTab]?.evaluationError}
+                            isOpen={openEvaluations.has(currentTab)}
+                            onOpen={() => openEvaluation(currentTab)}
+                            onEvaluate={() => { openEvaluation(currentTab); handleEvaluateStories(currentTab); }}
+                            saveStatus={adPillars[currentTab]?.evaluationSaveStatus}
+                            onRetrySave={handleRetryEvaluationSave ? () => handleRetryEvaluationSave(currentTab) : undefined}
+                        />
+                    )}
+                    </div>
                 </div >
             )}
 

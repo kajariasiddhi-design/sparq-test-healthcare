@@ -297,6 +297,8 @@ function App() {
     handleRecommendPillars,
     handleClearRecommendations,
     handleGenerateStories,
+    handleEvaluateStories,
+    handleRetryEvaluationSave,
     handleFreestyleStory,
     handleUpdatePillar,
     handleTranslateStory,
@@ -2346,6 +2348,8 @@ Provide your response as a single JSON object. For example: {"brandName": "Brand
             handleToggleStorySelection={handleToggleStorySelection}
             isSavingPillars={isSavingPillars}
             pillarSaveSuccess={pillarSaveSuccess}
+            handleEvaluateStories={handleEvaluateStories}
+            handleRetryEvaluationSave={handleRetryEvaluationSave}
           />
         </div>
       )}

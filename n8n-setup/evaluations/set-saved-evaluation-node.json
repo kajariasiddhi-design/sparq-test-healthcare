@@ -1,0 +1,61 @@
+{
+  "nodes": [
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "c2f6a3e1-5b7d-4f1a-9e0c-1a2b3c4d5e01",
+              "name": "Execution ID",
+              "value": "={{ $execution.id }}",
+              "type": "string"
+            },
+            {
+              "id": "c2f6a3e1-5b7d-4f1a-9e0c-1a2b3c4d5e02",
+              "name": "Action",
+              "value": "={{ $('Webhook').item.json.body.action }}",
+              "type": "string"
+            },
+            {
+              "id": "c2f6a3e1-5b7d-4f1a-9e0c-1a2b3c4d5e03",
+              "name": "Datetime",
+              "value": "={{ $now.format('dd-MMM-yyyy : t') }}",
+              "type": "string"
+            },
+            {
+              "id": "c2f6a3e1-5b7d-4f1a-9e0c-1a2b3c4d5e04",
+              "name": "App Session ID",
+              "value": "={{ $('Webhook').item.json.body.session_id }}",
+              "type": "string"
+            },
+            {
+              "id": "c2f6a3e1-5b7d-4f1a-9e0c-1a2b3c4d5e05",
+              "name": "Brand Name",
+              "value": "={{ $('Webhook').item.json.body.form_data['Brand Name'] }}",
+              "type": "string"
+            },
+            {
+              "id": "c2f6a3e1-5b7d-4f1a-9e0c-1a2b3c4d5e06",
+              "name": "Story",
+              "value": "={{ $('Webhook').item.json.body.form_data.story }}",
+              "type": "string"
+            },
+            {
+              "id": "c2f6a3e1-5b7d-4f1a-9e0c-1a2b3c4d5e07",
+              "name": "Evaluations",
+              "value": "={{ $('Webhook').item.json.body.form_data.evaluations }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [3712, 720],
+      "id": "c2f6a3e1-5b7d-4f1a-9e0c-1a2b3c4d5e00",
+      "name": "Set Saved Evaluation"
+    }
+  ],
+  "connections": {}
+}

@@ -167,6 +167,55 @@ export const callOpenRouterImage = async (prompt: string, apiKey: string): Promi
     throw new Error("No image data found in OpenRouter response");
 };
 
+/**
+ * Text chat call through OpenRouter: a system prompt plus one user message, returning the
+ * reply text. Used by the story evaluations, which used to run as n8n chain nodes with the
+ * same system/user split.
+ */
+export const callOpenRouterText = async (
+    systemPrompt: string,
+    userMessage: string,
+    apiKey: string,
+    options: { model?: string; maxTokens?: number; signal?: AbortSignal } = {},
+): Promise<string> => {
+    const model = options.model || 'anthropic/claude-sonnet-4.6';
+    const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+            'Authorization': `Bearer ${apiKey}`,
+            'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+            model,
+            messages: [
+                { role: 'system', content: systemPrompt },
+                { role: 'user', content: userMessage },
+            ],
+            max_tokens: options.maxTokens || 16000,
+        }),
+        signal: options.signal,
+    });
+
+    if (!response.ok) {
+        const errorText = await response.text();
+        throw new Error(`OpenRouter API failed: ${response.status} - ${errorText.slice(0, 300)}`);
+    }
+
+    const result = await response.json();
+    const content = result.choices?.[0]?.message?.content;
+    const text = typeof content === 'string'
+        ? content
+        : Array.isArray(content) ? content.map((p: any) => p?.text || '').join('') : '';
+    if (!text.trim()) {
+        const reason = result.choices?.[0]?.error?.message || result.error?.message || result.choices?.[0]?.finish_reason || 'empty reply';
+        throw new Error(`No text in the response (${reason})`);
+    }
+    if (result.choices?.[0]?.finish_reason === 'length') {
+        throw new Error('The reply was cut off before it finished (token limit)');
+    }
+    return text;
+};
+
 export const callGeminiAudio = async (prompt: string, base64Audio: string, apiKey: string): Promise<string> => {
     const MODEL_NAME = "gemini-2.5-flash";
     const API_URL = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL_NAME}:generateContent?key=${apiKey}`;
