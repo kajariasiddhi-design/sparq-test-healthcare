@@ -32,6 +32,12 @@ export const WEBHOOK_ACTIONS = {
   SAVE_SELECTED_PILLARS: 'save_pillars',
   SAVE_ENHANCED_POSITIONING: 'save_enhanced_positioning',
   SAVE_EVALUATION: 'save_evaluation',
+  // Existing clients module (repeat campaigns). Each needs its own n8n change: see n8n-setup/existing-clients/.
+  SEARCH_CLIENTS: 'search_clients',
+  // The one tag for every brand positioning row of a repeat campaign (2nd, 3rd, ...), whether the positioning
+  // was kept (form_data.keep_positioning "yes", no agent runs) or generated again ("no").
+  GENERATE_REPEAT_DESCRIPTION: 'generate_description_repeat_client',
+  SAVE_REPEAT_WORLDS: 'save_repeat_worlds',
 };
 
 

@@ -167,7 +167,7 @@ const ImageUploader: React.FC<ImageUploaderProps> = ({ uploadedImages, onImagesC
     };
 
     return (
-        <div>
+        <div data-image-uploader>
             <Label text={title} lang={lang} />
             {uploadedImages.length > 0 && (
                 <div className="mt-2 mb-4 grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 gap-3">

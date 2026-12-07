@@ -64,3 +64,63 @@ button:focus-visible {
     background-color: #f9f9f9;
   }
 }
+
+/* Existing clients: the questions a repeat-campaign change opens the form at */
+.repeat-q-highlight {
+  outline: 2px solid #6366f1;
+  outline-offset: 6px;
+  border-radius: 10px;
+  background-color: #eef2ff;
+  transition: background-color .3s, outline-color .3s;
+}
+
+/* Existing clients: until the repeat questions are answered, the flow's own button under the form replaces
+   the form's Generate button, so "remains the same" can't regenerate the positioning by mistake. */
+.repeat-pending form button[type="submit"] {
+  display: none;
+}
+/* ...and no empty space is left between the last question and that button: the form's bottom padding, the
+   last section's margin and the (now empty) Generate button wrapper's margin all go. The wrapper stays, since
+   it still holds Cancel while a request runs. */
+.repeat-pending form {
+  padding-bottom: 0 !important;
+}
+.repeat-pending form > :has(> button[type="submit"]) {
+  margin-top: 0 !important;
+}
+.repeat-pending form section:last-of-type {
+  margin-bottom: 0;
+}
+
+/* Stage 2: only the ad objective questions of the form show (App marks their blocks rq-block and every element
+   on the way to them rq-path); everything else in the form is hidden. */
+.repeat-objectives-only form > :not(.rq-path):not(.rq-block),
+.repeat-objectives-only .rq-path > :not(.rq-path):not(.rq-block) {
+  display: none !important;
+}
+.repeat-objectives-only form section {
+  margin-bottom: 0;
+}
+
+/* Stage 2: the form's last section (salesperson details) follows the objective questions. */
+.repeat-objectives-only form section.rq-final {
+  margin-top: 1.5rem;
+}
+/* Stage 2 before "Yes": the objective questions read like the form but can't be changed (they're also inert);
+   the salesperson details under them stay editable. */
+.repeat-objectives-locked .rq-block:not(.rq-final) {
+  opacity: .7;
+  filter: grayscale(.3);
+  user-select: none;
+}
+/* Brand remains the same: no description is generated, so no pack images are asked for. */
+.repeat-keep-description .rq-images {
+  display: none !important;
+}
+
+/* "View the form filled last time": the whole form, read-only (the wrapper is also inert). */
+.repeat-locked form {
+  opacity: .7;
+  filter: grayscale(.3);
+  user-select: none;
+}

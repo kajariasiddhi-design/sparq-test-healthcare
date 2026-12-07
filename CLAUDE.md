@@ -1,5 +1,12 @@
 # CLAUDE.md — SparQ Project Context
 
+> **This folder is the existing clients module copy** (made 1 Dec 2026). It's separate from the live app in
+> `sparq-test-healthcare-main`, but uses the SAME n8n workflow (module changes there are additive only). It pushes
+> to the `existing-clients` branch of github.com/kajariasiddhi-design/sparq-test-healthcare, which is built on
+> `evaluations-release` (so it carries the story evaluations, without storyboards / brand manual).
+> **Read `docs/existing-clients-context.md` first.** It covers how Siddhi likes to work, how Airtable is filled,
+> and the planned read-only data recall (`docs/session-recall-plan.md`).
+
 ## What This App Does
 SparQ is a market research & ad creation tool built for **Qube Cinema Technologies** (by MXV Consulting). Salespersons fill out brand questionnaires across 4 categories (FMCG, Industrial, Lifestyle, Organised Retail), then generate brand descriptions, ad worlds, ad pillars, and stories via AI. The app supports 5 languages: English, Hindi, Tamil, Telugu, Gujarati.
 

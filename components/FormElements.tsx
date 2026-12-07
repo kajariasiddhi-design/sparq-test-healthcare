@@ -40,19 +40,60 @@ export const Section: React.FC<{ kIndex?: number | string, title: MultilingualTe
   </section>
 );
 
-export const Label: React.FC<{ qIndex?: string, text: MultilingualText, hint?: MultilingualText, required?: boolean, lang: Language, className?: string }> = ({ qIndex, text, hint, required, lang, className }) => (
-  <div className={className}>
+/**
+ * Existing clients: while a repeat campaign's positioning change includes "Others", every numbered question
+ * gets a "Changed" tick so the salesperson can mark what changed. Null everywhere else (no tick shown).
+ */
+export const RepeatChangeTickContext = React.createContext<{
+  isTicked: (q: string) => boolean;
+  toggle: (q: string) => void;
+  label: MultilingualText;
+  /** A repeat campaign opened again: the ticks show as the salesperson left them and can't be changed. */
+  readOnly?: boolean;
+} | null>(null);
+
+const ChangedTick: React.FC<{ qIndex: string, lang: Language }> = ({ qIndex, lang }) => {
+  const tick = React.useContext(RepeatChangeTickContext);
+  if (!tick) return null;
+  const on = tick.isTicked(qIndex);
+  if (tick.readOnly && !on) return null;
+  return (
+    <button
+      type="button"
+      onClick={() => tick.toggle(qIndex)}
+      disabled={tick.readOnly}
+      aria-pressed={on}
+      className={`flex-shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-xs font-semibold transition-colors ${on ? 'bg-indigo-600 border-indigo-600 text-white' : 'bg-white border-slate-300 text-slate-600 hover:border-indigo-400'} disabled:cursor-default`}
+    >
+      <span className={`w-3.5 h-3.5 rounded-sm border flex items-center justify-center ${on ? 'border-white' : 'border-slate-400'}`}>
+        {on && <svg className="w-2.5 h-2.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={4}><path d="M4 12l6 6L20 6" /></svg>}
+      </span>
+      <TranslatedText lang={lang} text={tick.label} />
+    </button>
+  );
+};
+
+export const Label: React.FC<{ qIndex?: string, text: MultilingualText, hint?: MultilingualText, required?: boolean, lang: Language, className?: string }> = ({ qIndex, text, hint, required, lang, className }) => {
+  const tick = React.useContext(RepeatChangeTickContext);
+  const label = (
     <label className="block text-[15px] font-medium text-neutral-900">
       {qIndex ? `${qIndex} ` : ""}<TranslatedText lang={lang} text={text} className="inline" />
       {required ? <span className="ml-1 text-red-500">*</span> : null}
     </label>
-    {hint && (
-      <p className="mt-1 text-xs leading-relaxed text-neutral-500">
-        <TranslatedText lang={lang} text={hint} />
-      </p>
-    )}
-  </div>
-);
+  );
+  return (
+    <div className={className} data-q={qIndex}>
+      {tick && qIndex ? (
+        <div className="flex items-start justify-between gap-3">{label}<ChangedTick qIndex={qIndex} lang={lang} /></div>
+      ) : label}
+      {hint && (
+        <p className="mt-1 text-xs leading-relaxed text-neutral-500">
+          <TranslatedText lang={lang} text={hint} />
+        </p>
+      )}
+    </div>
+  );
+};
 
 export const TextInput: React.FC<{ value: string, onChange: (v: string) => void, placeholder?: MultilingualText | string, lang?: Language, disabled?: boolean, required?: boolean, id?: string }> = ({ value, onChange, placeholder, lang, disabled, required, id }) => {
   const getPlaceholder = () => {

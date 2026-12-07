@@ -48,6 +48,7 @@ interface AdCreativeProps {
     handleRetryEvaluationSave?: (pIdx: number) => void;
 }
 
+/** The version of a story the user is looking at: the original, an older version, or the latest. */
 const INDIAN_LANGUAGES = [
     "English", "Hindi", "Bengali", "Telugu", "Marathi", "Tamil", "Urdu", "Gujarati", "Kannada", "Malayalam", "Odia"
 ];
@@ -246,11 +247,12 @@ const AdCreative: React.FC<AdCreativeProps> = ({
     const [openEvaluations, setOpenEvaluations] = useState<Set<number>>(new Set());
     const openEvaluation = (pIdx: number) => setOpenEvaluations(prev => new Set(prev).add(pIdx));
 
-    // New pillars mean new stories, so earlier evaluations no longer apply
+    // New pillars mean new stories, so earlier Evaluations sections close
     const pillarNamesKey = adPillars.map(p => p.pillar_name || p.pillar_id || p.name || '').join('|');
     useEffect(() => {
         setOpenEvaluations(new Set());
     }, [pillarNamesKey]);
+
     const [copiedItemId, setCopiedItemId] = useState<string | null>(null);
     const [updateRequests, setUpdateRequests] = useState<Record<string, string>>({});
     const [isRecording, setIsRecording] = useState<string | null>(null); // storyId of currently recording story

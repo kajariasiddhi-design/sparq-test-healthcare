@@ -675,4 +675,6 @@ export interface PastSubmission {
   category?: 'fmcg' | 'industrial' | 'lifestyle' | 'retail' | 'healthcare';
   formData?: NewFormData | IndustrialFormData | LifestyleFormData | RetailFormData | HealthcareFormData;
   brandDescriptionResponse?: BrandDescriptionResponse | null;
+  /** Brand positioning row of a repeat campaign (action generate_description_repeat_client). */
+  isRepeat?: boolean;
 }

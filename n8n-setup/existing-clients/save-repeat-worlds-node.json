@@ -1,0 +1,34 @@
+{
+  "nodes": [
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "e7b8c454-b699-4d45-81a5-032afd06a622",
+              "name": "App Session ID",
+              "value": "={{ $('Webhook').item.json.body.session_id }}",
+              "type": "string"
+            },
+            {
+              "id": "a2c90d90-bf5e-4f60-9ba3-e85f9d120600",
+              "name": "Worlds",
+              "value": "={{ JSON.stringify($('Webhook').item.json.body.form_data.worlds) }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        0,
+        0
+      ],
+      "id": "f2edcae8-1e33-4d75-b9b8-6d317903d5cc",
+      "name": "Set Repeat Worlds"
+    }
+  ],
+  "connections": {}
+}

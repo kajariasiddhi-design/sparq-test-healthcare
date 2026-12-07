@@ -1,0 +1,605 @@
+{
+  "nodes": [
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $('Webhook').item.json.body.form_data.category }}",
+                    "rightValue": "fmcg",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "5bcec3ec-619d-4ced-95dd-bdb25becec0c"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "FMCG"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "c367fd16-624b-44c6-aeb8-76f59b87eaff",
+                    "leftValue": "={{ $('Webhook').item.json.body.form_data.category }}",
+                    "rightValue": "industrial",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Industrial Goods"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "8abb6fcb-b869-41bd-9741-41e848f55e5d",
+                    "leftValue": "={{ $('Webhook').item.json.body.form_data.category }}",
+                    "rightValue": "lifestyle",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Lifestyle"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "a1c5239b-56da-4728-aa9c-5b1bfb70b570",
+                    "leftValue": "={{ $('Webhook').item.json.body.form_data.category }}",
+                    "rightValue": "retail",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Organised Retail"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "e877bebd-4036-4304-9927-c25a37c28d0e",
+                    "leftValue": "={{ $('Webhook').item.json.body.form_data.category }}",
+                    "rightValue": "healthcare",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.3,
+      "position": [
+        0,
+        1392
+      ],
+      "id": "94335c6e-da97-4d7e-93d4-78c97262ce30",
+      "name": "Clients Category Switch"
+    },
+    {
+      "parameters": {
+        "operation": "search",
+        "base": {
+          "__rl": true,
+          "value": "appBQVbV0I9I09Yvp",
+          "mode": "list",
+          "cachedResultName": "FMCG-DB.csv",
+          "cachedResultUrl": "https://airtable.com/appBQVbV0I9I09Yvp"
+        },
+        "table": {
+          "__rl": true,
+          "value": "tbliqV1gWiq8fhPvS",
+          "mode": "list",
+          "cachedResultName": "Imported table",
+          "cachedResultUrl": "https://airtable.com/appBQVbV0I9I09Yvp/tbliqV1gWiq8fhPvS"
+        },
+        "filterByFormula": "=AND({Salesperson} = '{{ $json.body.form_data.salesperson }}')",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.1,
+      "position": [
+        224,
+        1200
+      ],
+      "id": "c2a00be3-74dd-47bc-9f28-fc2a0cf0bfe0",
+      "name": "Search FMCG clients"
+    },
+    {
+      "parameters": {
+        "operation": "search",
+        "base": {
+          "__rl": true,
+          "value": "appdFaSujrFqFNvLJ",
+          "mode": "list",
+          "cachedResultName": "Industrial-DB.csv",
+          "cachedResultUrl": "https://airtable.com/appdFaSujrFqFNvLJ"
+        },
+        "table": {
+          "__rl": true,
+          "value": "tblgeYmiMh9tXGHkP",
+          "mode": "list",
+          "cachedResultName": "Imported table",
+          "cachedResultUrl": "https://airtable.com/appdFaSujrFqFNvLJ/tblgeYmiMh9tXGHkP"
+        },
+        "filterByFormula": "=AND({Salesperson} = '{{ $json.body.form_data.salesperson }}')",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.1,
+      "position": [
+        224,
+        1376
+      ],
+      "id": "2d4175c8-db98-457b-98af-411a24ce8b0a",
+      "name": "Search Industrial clients"
+    },
+    {
+      "parameters": {
+        "operation": "search",
+        "base": {
+          "__rl": true,
+          "value": "app8ANmHGoSTypsYp",
+          "mode": "list",
+          "cachedResultName": "Lifestyle-DB.csv",
+          "cachedResultUrl": "https://airtable.com/app8ANmHGoSTypsYp"
+        },
+        "table": {
+          "__rl": true,
+          "value": "tbl5tp5dWb3H9gsFs",
+          "mode": "list",
+          "cachedResultName": "Imported table",
+          "cachedResultUrl": "https://airtable.com/app8ANmHGoSTypsYp/tbl5tp5dWb3H9gsFs"
+        },
+        "filterByFormula": "=AND({Salesperson} = '{{ $json.body.form_data.salesperson }}')",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.1,
+      "position": [
+        240,
+        1584
+      ],
+      "id": "dcbfcf09-5e1b-4ba7-b94f-c4cf4f4be299",
+      "name": "Search Lifestyle clients"
+    },
+    {
+      "parameters": {
+        "operation": "search",
+        "base": {
+          "__rl": true,
+          "value": "appRKHpUWRREFyjnx",
+          "mode": "list",
+          "cachedResultName": "Organised Retail-DB.csv",
+          "cachedResultUrl": "https://airtable.com/appRKHpUWRREFyjnx"
+        },
+        "table": {
+          "__rl": true,
+          "value": "tbllG8gRV7XhlgHli",
+          "mode": "list",
+          "cachedResultName": "Imported table",
+          "cachedResultUrl": "https://airtable.com/appRKHpUWRREFyjnx/tbllG8gRV7XhlgHli"
+        },
+        "filterByFormula": "=AND({Salesperson} = '{{ $json.body.form_data.salesperson }}')",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.1,
+      "position": [
+        256,
+        1760
+      ],
+      "id": "a802c042-b4d3-46ab-84fc-2ac8f6b0ad78",
+      "name": "Search Retail clients"
+    },
+    {
+      "parameters": {
+        "operation": "search",
+        "base": {
+          "__rl": true,
+          "value": "appWn2KldCoX59RYd",
+          "mode": "list",
+          "cachedResultName": "Healthcare-DB.csv",
+          "cachedResultUrl": "https://airtable.com/appWn2KldCoX59RYd"
+        },
+        "table": {
+          "__rl": true,
+          "value": "tblthKAElEF9JT3vy",
+          "mode": "list",
+          "cachedResultName": "Healthcare records",
+          "cachedResultUrl": "https://airtable.com/appWn2KldCoX59RYd/tblthKAElEF9JT3vy"
+        },
+        "filterByFormula": "=AND({Salesperson} = '{{ $json.body.form_data.salesperson }}')",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.1,
+      "position": [
+        240,
+        1936
+      ],
+      "id": "45bd3343-e8ad-4077-aada-d1a4cbcf6150",
+      "name": "Search Healthcare clients"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c0da219d-5cb5-4380-9006-d6207bbbf8a1",
+              "leftValue": "={{ $('Webhook').item.json.body.form_data.date }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        768,
+        1216
+      ],
+      "id": "1a5caa0e-8f8d-435b-934f-604ef790f9dc",
+      "name": "If Client Date Exists"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "e3a951eb-12de-4d6d-b852-83d741f0cff9",
+              "leftValue": "={{ new Date($json[\"Datetime\"].replace(\" : \", \" \")).toISOString().split(\"T\")[0] }}",
+              "rightValue": "={{ $('Webhook').item.json.body.date?.toDateTime().toFormat(\"yyyy-MM-dd\") || $('Webhook').item.json.body.form_data.date?.toDateTime().toFormat(\"yyyy-MM-dd\") }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.2,
+      "position": [
+        720,
+        1392
+      ],
+      "id": "8dc05dc4-ef5a-407b-8720-de0dccd9af2e",
+      "name": "Filter Clients by Date"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "96c9abf5-53ca-4184-a87e-bdb21a3b16ca",
+              "leftValue": "={{ $json.Action }}",
+              "rightValue": "generate_description_repeat_client",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            },
+            {
+              "id": "7e17a9c6-a216-4ed5-8e61-02f46df047af",
+              "leftValue": "={{ $('Webhook').item.json.body.form_data.repeat_only !== true && ($json.Action === 'generate_description' || !$json.Action) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "or"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.2,
+      "position": [
+        880,
+        1392
+      ],
+      "id": "e276f6e8-c210-4015-b03f-c4ea8e4380f8",
+      "name": "Filter for Client Positionings"
+    },
+    {
+      "parameters": {
+        "sortFieldsUi": {
+          "sortField": [
+            {
+              "fieldName": "Execution ID",
+              "order": "descending"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.sort",
+      "typeVersion": 1,
+      "position": [
+        1040,
+        1392
+      ],
+      "id": "841efb9c-a6cd-451a-9b2f-2469e016e28d",
+      "name": "Sort Clients"
+    },
+    {
+      "parameters": {
+        "jsCode": "return [\n  {\n    json: {\n      responses: items.map(item => ({\n        executionID: item.json[\"Execution ID\"],\n        sessionID: item.json[\"App Session ID\"],\n        date: item.json[\"Datetime\"],\n        brand: item.json[\"Brand Name\"],\n        salesperson: item.json[\"Salesperson\"],\n        positioning: item.json[\"Positioning\"] || item.json[\"Updated Positioning\"],\n        action: item.json[\"Action\"]\n      }))\n    }\n  }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1216,
+        1392
+      ],
+      "id": "2338784a-b04e-49d7-8871-252116757091",
+      "name": "Shape Client Results"
+    },
+    {
+      "parameters": {
+        "respondWith": "allIncomingItems",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        1376,
+        1392
+      ],
+      "id": "5e8ab35c-47c0-4f76-b848-fcef3c97a493",
+      "name": "Respond Clients"
+    }
+  ],
+  "connections": {
+    "Clients Category Switch": {
+      "main": [
+        [
+          {
+            "node": "Search FMCG clients",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Search Industrial clients",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Search Lifestyle clients",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Search Retail clients",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Search Healthcare clients",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Search FMCG clients": {
+      "main": [
+        [
+          {
+            "node": "If Client Date Exists",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Search Industrial clients": {
+      "main": [
+        [
+          {
+            "node": "If Client Date Exists",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Search Lifestyle clients": {
+      "main": [
+        [
+          {
+            "node": "If Client Date Exists",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Search Retail clients": {
+      "main": [
+        [
+          {
+            "node": "If Client Date Exists",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Search Healthcare clients": {
+      "main": [
+        [
+          {
+            "node": "If Client Date Exists",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If Client Date Exists": {
+      "main": [
+        [
+          {
+            "node": "Filter Clients by Date",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Filter for Client Positionings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Clients by Date": {
+      "main": [
+        [
+          {
+            "node": "Filter for Client Positionings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter for Client Positionings": {
+      "main": [
+        [
+          {
+            "node": "Sort Clients",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sort Clients": {
+      "main": [
+        [
+          {
+            "node": "Shape Client Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Shape Client Results": {
+      "main": [
+        [
+          {
+            "node": "Respond Clients",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}

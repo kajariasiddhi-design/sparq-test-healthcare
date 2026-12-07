@@ -9,7 +9,7 @@
  * - It controls the global settings like language and which salesperson is logged in.
  */
 
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { GoogleGenAI, Type } from "@google/genai";
 import { jsPDF } from 'jspdf';
 import html2canvas from 'html2canvas';
@@ -65,7 +65,9 @@ import RetailForm from './components/RetailForm.tsx';
 import HealthcareForm from './components/HealthcareForm.tsx';
 import PositioningStatement from './components/PositioningStatement.tsx';
 import AdCreative from './components/AdCreative.tsx';
-import { TranslatedText, Chip } from './components/FormElements.tsx';
+import ExistingClientFlow, { RepeatFlowState, RepeatFlowAction, RepeatGoToWorlds, RepeatCategory, REPEAT_QUESTION_MAP, repeatChangesFields, repeatHighlightQuestions, repeatFlowFromRow } from './components/ExistingClientFlow.tsx';
+import { existingClientTranslations } from './data/existingClientTranslations';
+import { TranslatedText, Chip, RepeatChangeTickContext } from './components/FormElements.tsx';
 
 // AI Instance removed (unused)
 
@@ -351,6 +353,17 @@ function App() {
   const [loadedNotification, setLoadedNotification] = useState<string | null>(null);
   const [isLoadingFullSubmission, setIsLoadingFullSubmission] = useState(false);
 
+  // Existing clients (repeat campaigns): landing choice, client picker and the repeat flow itself.
+  const [clientMode, setClientMode] = useState<'new' | 'existing' | null>(null);
+  const [isExistingModalOpen, setIsExistingModalOpen] = useState(false);
+  const [repeatFlow, setRepeatFlow] = useState<RepeatFlowState | null>(() => loadFromStorage('sparq_repeatFlow', null));
+  const [isStartingRepeat, setIsStartingRepeat] = useState(false);
+  const [repeatError, setRepeatError] = useState<string | null>(null);
+  // True while the open session is a repeat campaign (started here, or a repeat row loaded to continue). Every
+  // brand positioning generated in it is then tagged generate_description_repeat_client, so it never shows in
+  // today's Load Past Responses.
+  const [isRepeatSession, setIsRepeatSession] = useState<boolean>(() => loadFromStorage('sparq_isRepeatSession', false));
+
 
 
   const handleCancelRequest = () => {
@@ -491,6 +504,14 @@ function App() {
     localStorage.setItem('sparq_selectedWorld', JSON.stringify(selectedWorld));
   }, [selectedWorld]);
 
+  useEffect(() => {
+    localStorage.setItem('sparq_repeatFlow', JSON.stringify(repeatFlow));
+  }, [repeatFlow]);
+
+  useEffect(() => {
+    localStorage.setItem('sparq_isRepeatSession', JSON.stringify(isRepeatSession));
+  }, [isRepeatSession]);
+
   const resetForm = useCallback(() => {
     handleCancelRequest();
 
@@ -541,6 +562,11 @@ function App() {
     setWorldSubmitted(false);
     setPillarSaveSuccess(false);
     setUserDismissedWorldsBlur(false);
+    setClientMode(null);
+    setIsExistingModalOpen(false);
+    setRepeatFlow(null);
+    setIsRepeatSession(false);
+    setRepeatError(null);
   }, [setWorldImages, setSearchResults]);
 
   const updateFmcgForm = useCallback((path: string | string[], value: any) => {
@@ -674,12 +700,15 @@ function App() {
 
 
 
-  const searchDiscussions = useCallback(async (date: string, salesperson: string, category: string) => {
+  // Load Past Responses uses search_discussions. The Existing client picker uses search_clients: it lists the same
+  // rows plus every repeat campaign (Action "generate_description_repeat_client"), so a 3rd campaign can start
+  // from the 2nd. With repeat_only (accounts that generate the scripts) it lists repeat campaigns only.
+  const searchWithAction = useCallback(async (action: string, date: string, salesperson: string, category: string, extra: Record<string, unknown> = {}) => {
     setIsSearching(true);
     setSearchError(null);
     setSearchResults([]);
     try {
-      const responseData = await sendToWebhook(WEBHOOK_ACTIONS.SEARCH_DISCUSSIONS, { date, salesperson, category });
+      const responseData = await sendToWebhook(action, { date, salesperson, category, ...extra });
       console.log('Search discussions response:', responseData);
       const results = extractArrayFromWebhookResponse(responseData) as any[] || [];
       console.log('Extracted results:', results);
@@ -692,6 +721,7 @@ function App() {
         salesperson: r.salesperson || r.Salesperson || r.SalesPerson || r.sales_person || '',
         region: r.region || r.Region || r.state || r.State || '',
         category: category as PastSubmission['category'],
+        isRepeat: (r.action || r.Action) === WEBHOOK_ACTIONS.GENERATE_REPEAT_DESCRIPTION,
       }));
       console.log('Mapped results:', mappedResults);
       setSearchResults(mappedResults);
@@ -702,7 +732,24 @@ function App() {
     }
   }, [sendToWebhook]);
 
-  const loadFullSubmission = useCallback(async (submission: PastSubmission) => {
+  // The accounts that pick up a repeat campaign after the salesperson (pillar or story access). Their Existing
+  // client list opens on the Repeat filter, and a repeat row there continues that campaign.
+  const isScriptAccount = accessLevel !== ACCESS_LEVELS.WORLD_ONLY;
+
+  // Both Load Past Responses and the Existing client list search through search_clients: the same rows as
+  // search_discussions plus every repeat campaign, tagged. Load Past Responses (under New client) keeps the new
+  // rows only; the Existing client list has All / Repeat / New. The filter and the search box work in the app.
+  const searchClients = useCallback((date: string, salesperson: string, category: string) =>
+    searchWithAction(WEBHOOK_ACTIONS.SEARCH_CLIENTS, date, salesperson, category),
+    [searchWithAction]);
+
+  /**
+   * Loads a past response. With asRepeat, it opens it as an existing client starting a repeat campaign:
+   * the old answers, positioning and worlds come back, but under a NEW session (the old campaign's rows are
+   * never written to), with the worlds unranked and nothing selected.
+   */
+  const loadFullSubmission = useCallback(async (submission: PastSubmission, options?: { asRepeat?: boolean }) => {
+    const asRepeat = !!options?.asRepeat;
     setIsLoadingFullSubmission(true);
     setSearchError(null);
     try {
@@ -874,7 +921,56 @@ function App() {
           } catch (e) { /* ignore parse errors, badge will show as fallback */ }
         }
 
-        setSessionId(data["app_session_id"] || data["App Session ID"] || data.session_id || data.sessionId);
+        const loadedSessionId = data["app_session_id"] || data["App Session ID"] || data.session_id || data.sessionId;
+        if (asRepeat) {
+          // A repeat campaign never writes to the old campaign's rows: it gets its own session.
+          setSessionId(generateSessionId());
+          setIsRepeatSession(true);
+          const oldText = typeof positioning === 'string'
+            ? positioning
+            : (positioning?.[`${lang}_positioning`] || positioning?.english_positioning || '');
+          setRepeatFlow({
+            brandName: submission.brandName,
+            lastSessionDate: submission.timestamp,
+            lastSalesperson: submission.salesperson || '',
+            previousSessionId: loadedSessionId || null,
+            previousExecutionId: submission.executionId,
+            previousPositioning: oldText === "[Restored from previous session]" ? '' : oldText,
+            step: 'positioning',
+            same: false,
+            audience: false,
+            promise: false,
+            others: false,
+            objectivesChanged: null,
+          });
+          // The old worlds come back unranked, with nothing selected; pillars and stories are not carried over.
+          setWorlds(prev => prev.map(w => ({ ...w, ranking: undefined })));
+          setSelectedWorld(null);
+          setWorldSubmitted(false);
+          setWorldRemarks('');
+          setWorldImages({});
+          setAdPillars([]);
+          setRepeatError(null);
+          setIsExistingModalOpen(false);
+        } else {
+          // Continuing a session as it is. A repeat campaign row keeps its repeat tag on any new positioning, and
+          // shows what the salesperson answered (checklist, objectives, changed questions highlighted in the form).
+          const rowText = typeof positioning === 'string'
+            ? positioning
+            : (positioning?.[`${lang}_positioning`] || positioning?.english_positioning || '');
+          setRepeatFlow(submission.isRepeat
+            ? repeatFlowFromRow(data, {
+                brandName: submission.brandName,
+                date: submission.timestamp,
+                salesperson: submission.salesperson || '',
+                executionId: submission.executionId,
+                positioning: rowText === "[Restored from previous session]" ? '' : rowText,
+              })
+            : null);
+          setIsRepeatSession(!!submission.isRepeat);
+          setSessionId(loadedSessionId);
+          setIsExistingModalOpen(false);
+        }
         setLoadedNotification(`${translations.loadResponsesModal.loadedNotification[lang]} "${submission.brandName}"`);
         setTimeout(() => setLoadedNotification(null), 3000);
         setIsLoadModalOpen(false);
@@ -886,10 +982,13 @@ function App() {
     } finally {
       setIsLoadingFullSubmission(false);
     }
-  }, [sendToWebhook, lang, setWorlds, setAdPillars, setLang, setSessionId, setFmcgForm, setIndustrialForm, setCategory, setBrandDescriptionResponse, setEditablePositioning, setOriginalPositioning, setFmcgPackImages, setIndustrialPackImages, setLifestyleForm, setRetailForm, setLifestylePackImages, setRetailPackImages, setWorldRemarks, setWorldSubmitted]);
+  }, [sendToWebhook, lang, setWorlds, setAdPillars, setLang, setSessionId, setFmcgForm, setIndustrialForm, setCategory, setBrandDescriptionResponse, setEditablePositioning, setOriginalPositioning, setFmcgPackImages, setIndustrialPackImages, setLifestyleForm, setRetailForm, setLifestylePackImages, setRetailPackImages, setWorldRemarks, setWorldSubmitted, setSelectedWorld, setWorldImages]);
 
-  const handleWebhookSubmit = useCallback(async (event?: React.FormEvent) => {
+  /** Generates the brand positioning. Resolves true when a positioning came back. */
+  const handleWebhookSubmit = useCallback(async (event?: React.FormEvent): Promise<boolean> => {
     event?.preventDefault();
+    // Stage 1 of a repeat campaign: the old worlds stay, to be shown at stage 3.
+    const keepRepeatWorlds = !!repeatFlow && repeatFlow.step !== 'done';
     setIsSubmitting(true);
     setError(null);
     setBrandDescriptionResponse(null);
@@ -927,7 +1026,7 @@ function App() {
     if (!selectedSalesperson) {
       alert(translations.pleaseSelectSalesperson[lang]);
       setIsSubmitting(false);
-      return;
+      return false;
     }
 
     // Question 1.2 is mandatory unless in image-only mode
@@ -948,18 +1047,27 @@ function App() {
           element.focus();
         }
         setIsSubmitting(false);
-        return;
+        return false;
       }
     }
 
     const webhookData = getFullContext();
     if (!webhookData) {
       setIsSubmitting(false);
-      return;
+      return false;
     }
 
     try {
-      const responseData = await sendToWebhook(WEBHOOK_ACTIONS.GENERATE_DESCRIPTION, webhookData);
+      // In a repeat campaign the positioning agent runs under the repeat tag (keep_positioning "no"), and the
+      // row records what changed (when this campaign was started here, not continued).
+      const responseData = isRepeatSession
+        ? await sendToWebhook(WEBHOOK_ACTIONS.GENERATE_REPEAT_DESCRIPTION, {
+            ...webhookData,
+            keep_positioning: 'no',
+            // A pillar/story account regenerating an opened repeat campaign (review) sends none of them.
+            ...(repeatFlow && !repeatFlow.review ? repeatChangesFields(repeatFlow) : {}),
+          })
+        : await sendToWebhook(WEBHOOK_ACTIONS.GENERATE_DESCRIPTION, webhookData);
       if (responseData) {
         setBrandDescriptionResponse(responseData);
         const originalText = typeof responseData.positioning === 'string'
@@ -969,15 +1077,276 @@ function App() {
         setOriginalPositioning(originalText);
         
         // CLEAR PREVIOUS STAGES TO PREVENT DATA MIXING
-        setWorlds([]);
+        if (!keepRepeatWorlds) {
+          setWorlds([]);
+          setWorldImages({});
+        }
         setAdPillars([]);
-        setWorldImages({});
         setSearchResults([]);
+        return true;
       }
+      return false;
     } finally {
       setIsSubmitting(false);
     }
-  }, [category, fmcgForm, industrialForm, lifestyleForm, retailForm, healthcareForm, fmcgPackImages, industrialPackImages, lang, sendToWebhook, transcribedClips, selectedSalesperson, selectedRegion, isImageBased, getFullContext]);
+  }, [category, fmcgForm, industrialForm, lifestyleForm, retailForm, healthcareForm, fmcgPackImages, industrialPackImages, lang, sendToWebhook, transcribedClips, selectedSalesperson, selectedRegion, isImageBased, getFullContext, isRepeatSession, repeatFlow]);
+
+  // ── Existing clients: repeat campaign ──
+
+  /**
+   * The block of each question (displayed numbers, e.g. "3.1") in the form: the label's parent, unless that parent
+   * is the whole section or also holds other questions. Then it's the label plus what follows it, up to the next
+   * question.
+   */
+  const findQuestionBlocks = useCallback((root: HTMLElement, questions: string[]): HTMLElement[] => questions
+    .flatMap(q => Array.from(root.querySelectorAll<HTMLElement>(`[data-q="${q}"]`)))
+    .flatMap(label => {
+      const parent = label.parentElement;
+      const isSection = !parent || ['FIELDSET', 'SECTION', 'FORM'].includes(parent.tagName);
+      if (!isSection && parent!.querySelectorAll('[data-q]').length === 1) return [parent as HTMLElement];
+      const own: HTMLElement[] = [label];
+      let next = label.nextElementSibling as HTMLElement | null;
+      while (next && !next.matches('[data-q]') && !next.querySelector('[data-q]')) {
+        own.push(next);
+        next = next.nextElementSibling as HTMLElement | null;
+      }
+      return own;
+    }), []);
+
+  /** Highlights these questions in the form; with scroll, brings the first one (or the form's top) into view. */
+  const highlightRepeatQuestions = useCallback((questions: string[], scroll: boolean) => {
+    const root = document.getElementById('repeat-form');
+    if (!root) return;
+    root.querySelectorAll('.repeat-q-highlight').forEach(el => el.classList.remove('repeat-q-highlight'));
+    const blocks = findQuestionBlocks(root, questions);
+    blocks.forEach(el => el.classList.add('repeat-q-highlight'));
+    if (scroll) (blocks[0] || root).scrollIntoView({ behavior: 'smooth', block: blocks[0] ? 'center' : 'start' });
+  }, [findQuestionBlocks]);
+
+  const repeatStep = repeatFlow?.step;
+  // Opened again (review): what the salesperson marked, plus the ad objective questions when they said Yes.
+  const isRepeatReview = !!repeatFlow?.review;
+  const repeatHighlights = repeatFlow && (repeatStep === 'editing' || isRepeatReview)
+    ? [
+        ...repeatHighlightQuestions(repeatFlow, category as RepeatCategory),
+        ...(isRepeatReview && repeatFlow.objectivesChanged ? REPEAT_QUESTION_MAP[category as RepeatCategory]?.objectives || [] : []),
+      ].join('|')
+    : '';
+
+  // Stage 1 with a change, or a repeat campaign opened again: keep the highlights in step with the ticks (the
+  // form re-renders as it's edited).
+  useEffect(() => {
+    if (repeatStep !== 'editing' && !isRepeatReview) {
+      document.querySelectorAll('#repeat-form .repeat-q-highlight').forEach(el => el.classList.remove('repeat-q-highlight'));
+      return;
+    }
+    const t = setTimeout(() => highlightRepeatQuestions(repeatHighlights ? repeatHighlights.split('|') : [], false), isRepeatReview ? 400 : 50);
+    return () => clearTimeout(t);
+  }, [repeatStep, isRepeatReview, repeatHighlights, highlightRepeatQuestions]);
+
+  // Stage 2: the form shows only the ad objective questions (#repeat-form gets repeat-objectives-only through its
+  // className). Every element on the way from the form to those questions is marked rq-path, the questions' own
+  // blocks rq-block; CSS hides everything else. The observer re-marks when questions appear (e.g. 6.5B after
+  // 6.5A) or React rewrites a className. Marking only touches classes that are wrong, so it doesn't feed itself.
+  // Once "Change in ad objectives?" is answered, the form's last section (salesperson details, customer ID, pack
+  // images) shows under the questions too, marked rq-final; its pack images are marked rq-images (hidden by CSS when
+  // the brand remains the same, since no description is generated). Before "Yes" the objective questions alone are
+  // inert, so the last section stays editable.
+  const repeatObjectivesAnswered = repeatFlow?.objectivesChanged !== null && repeatFlow?.objectivesChanged !== undefined;
+  const repeatObjectivesLocked = repeatFlow?.objectivesChanged !== true;
+  useEffect(() => {
+    const root = document.getElementById('repeat-form');
+    const clear = () => {
+      root?.querySelectorAll('.rq-path, .rq-block, .rq-final, .rq-images').forEach(el => el.classList.remove('rq-path', 'rq-block', 'rq-final', 'rq-images'));
+      root?.querySelectorAll('[data-rq-inert]').forEach(el => { el.removeAttribute('inert'); el.removeAttribute('data-rq-inert'); });
+    };
+    if (!root || (repeatStep !== 'objectives' && repeatStep !== 'description')) { clear(); return; }
+    const questions = REPEAT_QUESTION_MAP[category as RepeatCategory]?.objectives || [];
+    const mark = () => {
+      const questionBlocks = findQuestionBlocks(root, questions);
+      const sections = root.querySelectorAll<HTMLElement>('form section');
+      const final = repeatObjectivesAnswered ? sections[sections.length - 1] || null : null;
+      const blocks = new Set<HTMLElement>(final ? [...questionBlocks, final] : questionBlocks);
+      root.querySelectorAll<HTMLElement>('.rq-final').forEach(el => { if (el !== final) el.classList.remove('rq-final'); });
+      if (final && !final.classList.contains('rq-final')) final.classList.add('rq-final');
+      // The pack images: the uploader, or its wrapper when that holds only a heading and the uploader.
+      const uploader = final?.querySelector<HTMLElement>('[data-image-uploader]') || null;
+      const images = uploader && uploader.parentElement && uploader.parentElement.children.length <= 2 ? uploader.parentElement : uploader;
+      root.querySelectorAll<HTMLElement>('.rq-images').forEach(el => { if (el !== images) el.classList.remove('rq-images'); });
+      if (images && !images.classList.contains('rq-images')) images.classList.add('rq-images');
+      root.querySelectorAll<HTMLElement>('[data-rq-inert]').forEach(el => {
+        if (!repeatObjectivesLocked || !questionBlocks.includes(el)) { el.removeAttribute('inert'); el.removeAttribute('data-rq-inert'); }
+      });
+      if (repeatObjectivesLocked) questionBlocks.forEach(el => { if (!el.hasAttribute('data-rq-inert')) { el.setAttribute('inert', ''); el.setAttribute('data-rq-inert', ''); } });
+      const path = new Set<HTMLElement>();
+      blocks.forEach(block => {
+        let up = block.parentElement;
+        while (up && up !== root) { path.add(up); up = up.parentElement; }
+      });
+      root.querySelectorAll<HTMLElement>('.rq-path').forEach(el => { if (!path.has(el)) el.classList.remove('rq-path'); });
+      root.querySelectorAll<HTMLElement>('.rq-block').forEach(el => { if (!blocks.has(el)) el.classList.remove('rq-block'); });
+      path.forEach(el => { if (!el.classList.contains('rq-path')) el.classList.add('rq-path'); });
+      blocks.forEach(el => { if (!el.classList.contains('rq-block')) el.classList.add('rq-block'); });
+    };
+    mark();
+    const observer = new MutationObserver(() => mark());
+    observer.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+    return () => { observer.disconnect(); clear(); };
+  }, [repeatStep, category, findQuestionBlocks, repeatObjectivesAnswered, repeatObjectivesLocked]);
+
+  const scrollToRepeatObjectives = () =>
+    setTimeout(() => document.getElementById('repeat-objectives')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 200);
+
+  /** Stage 1 "Continue": "remains the same" goes straight to the ad objectives; a change opens the full form. */
+  const handleRepeatConfirmPositioning = useCallback(() => {
+    if (!repeatFlow) return;
+    setRepeatError(null);
+    if (repeatFlow.same) {
+      setRepeatFlow({ ...repeatFlow, step: 'objectives' });
+      scrollToRepeatObjectives();
+      return;
+    }
+    const next: RepeatFlowState = { ...repeatFlow, step: 'editing' };
+    setRepeatFlow(next);
+    setTimeout(() => highlightRepeatQuestions(repeatHighlightQuestions(next, category as RepeatCategory), true), 150);
+  }, [repeatFlow, category, highlightRepeatQuestions]);
+
+  /** Stage 1, a change: the changes are made in the form → the ad objectives. */
+  const handleRepeatToObjectives = useCallback(() => {
+    setRepeatFlow(f => (f ? { ...f, step: 'objectives' } : f));
+    scrollToRepeatObjectives();
+  }, []);
+
+  // After the two questions: the world recommendation runs once the positioning (kept or new) is in place, on a
+  // fresh render so it reads the new positioning.
+  // Holds where to scroll once the worlds show: the description (kept brand, seen for the first time) or the worlds
+  // (changed brand, the description was already shown under the form).
+  const [repeatRecommendPending, setRepeatRecommendPending] = useState<false | 'positioning-section' | 'worlds-section'>(false);
+  useEffect(() => {
+    if (!repeatRecommendPending || repeatStep !== 'done' || !brandDescriptionResponse) return;
+    const target = repeatRecommendPending;
+    setRepeatRecommendPending(false);
+    if (worlds.length > 0) handleRecommendWorlds();
+    setTimeout(() => (document.getElementById(target) || document.getElementById('positioning-section'))?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 200);
+  }, [repeatRecommendPending, repeatStep, brandDescriptionResponse, worlds.length, handleRecommendWorlds]);
+
+  /** "Go to Worlds Stage": the brand description and the old worlds show. */
+  const finishRepeatQuestions = useCallback((scrollTo: 'positioning-section' | 'worlds-section' = 'positioning-section') => {
+    setRepeatFlow(f => (f ? { ...f, step: 'done', oldWorldsPending: worlds.length > 0 } : f));
+    setRepeatRecommendPending(scrollTo);
+  }, [worlds.length]);
+
+  /**
+   * End of stage 2, positioning remains the same: stands in for generate_description in the new session.
+   * 1. generate_description_repeat_client with keep_positioning "yes" records the form (with the final ad
+   *    objectives and what changed) as a row of the new session. No agent runs.
+   * 2. save_edits_positioning carries the old positioning over (it lands in "Updated Positioning").
+   */
+  const handleRepeatKeepPositioning = useCallback(async () => {
+    const context = getFullContext();
+    if (!context || !repeatFlow) return;
+    setIsStartingRepeat(true);
+    setRepeatError(null);
+    try {
+      const recorded = await sendToWebhook(WEBHOOK_ACTIONS.GENERATE_REPEAT_DESCRIPTION, {
+        ...context,
+        keep_positioning: 'yes',
+        ...repeatChangesFields(repeatFlow),
+        brandDescriptionResponse,
+      });
+      if (recorded === null) return; // cancelled
+      const positioningForSave = editablePositioning || repeatFlow.previousPositioning || '';
+      await sendToWebhook(WEBHOOK_ACTIONS.SAVE_EDITS_POSITIONING, {
+        ...context,
+        original: originalPositioning || positioningForSave,
+        edited: positioningForSave,
+      });
+      finishRepeatQuestions();
+    } catch (err) {
+      setRepeatError(`${existingClientTranslations.startFailed[lang]} (${(err as Error).message})`);
+    } finally {
+      setIsStartingRepeat(false);
+    }
+  }, [getFullContext, sendToWebhook, brandDescriptionResponse, editablePositioning, originalPositioning, repeatFlow, finishRepeatQuestions, lang]);
+
+  /**
+   * End of stage 2, brand changed ("Generate Description"): the positioning agent runs under the repeat tag, with
+   * the form as edited in both stages (pack images included) and what changed. The new description shows under the
+   * form with "Go to Worlds Stage" under it; the old worlds are kept for then.
+   */
+  const handleRepeatGeneratePositioning = useCallback(async () => {
+    setRepeatError(null);
+    const ok = await handleWebhookSubmit();
+    if (!ok) return;
+    setRepeatFlow(f => (f ? { ...f, step: 'description' } : f));
+    setTimeout(() => document.getElementById('positioning-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 300);
+  }, [handleWebhookSubmit]);
+
+  /**
+   * The old worlds go into the new session's Worlds column with Save Rankings, not straight after the
+   * positioning: with a new positioning, n8n replies before it writes the session's row, so a session-wide save
+   * sent right away could create a stray row. Custom worlds added by then go in too.
+   */
+  const saveRepeatOldWorlds = useCallback(async (context: Record<string, any>) => {
+    if (!repeatFlow?.oldWorldsPending || worlds.length === 0) return;
+    await sendToWebhook(WEBHOOK_ACTIONS.SAVE_REPEAT_WORLDS, {
+      ...context,
+      // Same shape the World Agent writes to the Worlds column.
+      worlds: worlds.map(w => ({ id: w.id, label: w.title, snapshot: w.description, ...(w.isCustom ? { is_custom: true } : {}) })),
+    });
+    setRepeatFlow(f => (f ? { ...f, oldWorldsPending: false } : f));
+  }, [repeatFlow, worlds, sendToWebhook]);
+
+  /** Regenerating replaces the old worlds (generate_worlds writes the new ones), so they're no longer saved. */
+  const handleGenerateWorldsInFlow = useCallback(() => {
+    setRepeatFlow(f => (f?.oldWorldsPending ? { ...f, oldWorldsPending: false } : f));
+    return handleGenerateWorlds();
+  }, [handleGenerateWorlds]);
+
+  // While the repeat flow runs, the form's own Generate button is hidden and the flow's button under the form
+  // ends each stage. Enter in a form field still submits the form, so it does nothing then.
+  const isRepeatPending = !!repeatFlow && repeatFlow.step !== 'done';
+  const handleFormSubmit = useCallback((event?: React.FormEvent) => {
+    if (!isRepeatPending) return handleWebhookSubmit(event);
+    event?.preventDefault();
+  }, [isRepeatPending, handleWebhookSubmit]);
+
+  /**
+   * Stage 1 with "Others": the "Changed" ticks shown next to every question of the form. Opened again (review):
+   * the same ticks, as the salesperson left them, read-only.
+   */
+  const repeatTickContext = useMemo(() => {
+    if (!repeatFlow || !repeatFlow.others || (repeatFlow.step !== 'editing' && !repeatFlow.review)) return null;
+    const ticked = repeatFlow.changedQuestions || [];
+    if (repeatFlow.review) {
+      return { isTicked: (q: string) => ticked.includes(q), toggle: () => {}, label: existingClientTranslations.changedTick, readOnly: true };
+    }
+    return {
+      isTicked: (q: string) => ticked.includes(q),
+      toggle: (q: string) => setRepeatFlow(f => {
+        if (!f) return f;
+        const list = f.changedQuestions || [];
+        return { ...f, changedQuestions: list.includes(q) ? list.filter(x => x !== q) : [...list, q] };
+      }),
+      label: existingClientTranslations.changedTick,
+    };
+  }, [repeatFlow]);
+
+  /**
+   * In a repeat campaign the full form shows only at stage 1 after a change; stage 2 shows its objective
+   * questions. Opened again (review), the full form shows, filled and editable.
+   */
+  // Stage 1 before answering: "View the form filled last time" unfolds the form below the card, read-only.
+  const isViewingOldForm = !!repeatFlow && repeatFlow.step === 'positioning' && !!repeatFlow.showOldForm && !repeatFlow.review;
+  // Stage 2 (and the generated description under it): only the objective questions + the last section show.
+  const isRepeatStage2 = !!repeatFlow && (repeatFlow.step === 'objectives' || repeatFlow.step === 'description');
+  const isRepeatFormVisible = !repeatFlow || repeatFlow.step === 'editing' || isRepeatStage2 || !!repeatFlow.review || isViewingOldForm;
+  // The whole form is locked only for "View the form filled last time". At stage 2 before "Yes", only the objective
+  // questions are (inert, set by the stage 2 marking), so the salesperson details stay editable.
+  const isRepeatFormLocked = isViewingOldForm;
+  const isRepeatObjectivesLocked = isRepeatStage2 && repeatFlow!.objectivesChanged !== true;
+  // A brand that remains the same generates no description, so the pack images are left out.
+  const isRepeatKeepingDescription = isRepeatStage2 && repeatFlow!.same && !!(repeatFlow!.previousPositioning || '').trim();
 
 
 
@@ -1721,13 +2090,41 @@ Provide your response as a single JSON object. For example: {"brandName": "Brand
             </div>
           </div>
 
-          {/* Category Selection Buttons */}
+          {/* New client / Existing client, then the category buttons for a new client */}
           <div className="text-center">
             {(!selectedRegion || !selectedSalesperson) && (
               <p className="text-sm text-amber-600 mb-4">
                 <TranslatedText lang={lang} text={translations.pleaseSelectRegionAndSalesperson} />
               </p>
             )}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-xl mx-auto">
+              {(['new', 'existing'] as const).map(mode => (
+                <button
+                  key={mode}
+                  onClick={() => {
+                    if (mode === 'existing') {
+                      setClientMode('existing');
+                      setSearchResults([]);
+                      setSearchError(null);
+                      // Every account goes straight to the Existing client list. Script accounts open it on Repeat
+                      // and continue a repeat campaign from there.
+                      setIsExistingModalOpen(true);
+                    } else {
+                      setClientMode('new');
+                    }
+                  }}
+                  disabled={!selectedRegion || !selectedSalesperson}
+                  aria-pressed={clientMode === mode}
+                  className={`inline-flex justify-center items-center gap-2 px-8 py-4 border border-red-700 text-base font-medium rounded-md shadow-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${clientMode === mode ? 'bg-red-700 text-white' : 'text-red-700 bg-white hover:bg-red-700 hover:text-white disabled:hover:bg-white disabled:hover:text-red-700'}`}
+                >
+                  <TranslatedText lang={lang} text={mode === 'new' ? existingClientTranslations.newClient : existingClientTranslations.existingClient} />
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {clientMode === 'new' && (
+          <div className="text-center mt-8 animate-fade-in">
             <div className="flex flex-col sm:flex-row justify-center flex-wrap gap-4">
               <button
                 onClick={() => setCategory('fmcg')}
@@ -1765,17 +2162,19 @@ Provide your response as a single JSON object. For example: {"brandName": "Brand
                 Healthcare and Hospitals
               </button>
             </div>
+            {/* Load Past Responses belongs to new clients: it lists new-client entries only. */}
+            <div className="mt-8">
+              <button onClick={() => setIsLoadModalOpen(true)} className="text-indigo-600 hover:text-indigo-800 font-semibold">
+                <TranslatedText lang={lang} text={translations.loadPastResponses} />
+              </button>
+            </div>
           </div>
-
-          <div className="mt-8 text-center">
-            <button onClick={() => setIsLoadModalOpen(true)} className="text-indigo-600 hover:text-indigo-800 font-semibold">
-              <TranslatedText lang={lang} text={translations.loadPastResponses} />
-            </button>
-          </div>
+          )}
         </div>
       ) : (
         <>
           <div className="flex flex-col sm:flex-row gap-4 mb-8">
+            {!repeatFlow && (
             <SampleDataSelector
               sampleProfiles={NEW_SAMPLE_PROFILES}
               onSelect={handleSampleSelect}
@@ -1783,14 +2182,41 @@ Provide your response as a single JSON object. For example: {"brandName": "Brand
               translations={translations}
               currentCategory={category}
             />
+            )}
+            {/* New clients only: a repeat campaign is opened from the Existing client list. */}
+            {!repeatFlow && (
             <button onClick={() => setIsLoadModalOpen(true)} className="w-full sm:w-auto px-6 py-3 bg-white border border-slate-300 text-slate-700 text-base font-medium rounded-md shadow-sm hover:bg-slate-50 disabled:bg-slate-200">
               <TranslatedText lang={lang} text={translations.loadPastResponses} />
             </button>
+            )}
             <button onClick={resetForm} className="w-full sm:w-auto px-6 py-3 bg-white border border-slate-300 text-slate-700 text-base font-medium rounded-md shadow-sm hover:bg-slate-50 disabled:bg-slate-200">
               <TranslatedText lang={lang} text={translations.resetForm} />
             </button>
           </div>
 
+          {repeatFlow && (
+            <>
+              <ExistingClientFlow
+                lang={lang}
+                flow={repeatFlow}
+                onChange={(patch) => setRepeatFlow(f => (f ? { ...f, ...patch } : f))}
+                onConfirmPositioning={handleRepeatConfirmPositioning}
+                isBusy={isStartingRepeat || isSubmitting}
+              />
+              {repeatFlow.step === 'editing' && (
+                <p className="mb-4 text-sm text-slate-500"><TranslatedText lang={lang} text={existingClientTranslations.formIntro} /></p>
+              )}
+            </>
+          )}
+
+          {/* In a repeat campaign the form stays mounted but folded away: the full form shows only at stage 1 after a
+              change, and stage 2 shows only its ad objective questions, locked unless "Yes". */}
+          <RepeatChangeTickContext.Provider value={repeatTickContext}>
+          <div
+            id="repeat-form"
+            className={`${isRepeatFormVisible ? '' : 'hidden'} ${isRepeatPending ? 'repeat-pending' : ''} ${isRepeatStage2 ? 'repeat-objectives-only' : ''} ${isRepeatFormLocked ? 'repeat-locked' : ''} ${isRepeatObjectivesLocked ? 'repeat-objectives-locked' : ''} ${isRepeatKeepingDescription ? 'repeat-keep-description' : ''}`}
+            inert={isRepeatFormLocked}
+          >
           {category === 'fmcg' && (
             <BrandForm
               form={fmcgForm}
@@ -1807,7 +2233,7 @@ Provide your response as a single JSON object. For example: {"brandName": "Brand
               transcribedClips={transcribedClips}
               setTranscribedClips={setTranscribedClips}
               isSubmitting={isSubmitting}
-              onSubmit={handleWebhookSubmit}
+              onSubmit={handleFormSubmit}
               onCancel={handleCancelRequest}
               selectedSalesperson={selectedSalesperson}
               onAcceptAllSuggestions={handleAcceptAllSuggestions}
@@ -1827,7 +2253,7 @@ Provide your response as a single JSON object. For example: {"brandName": "Brand
               transcribedClips={transcribedClips}
               setTranscribedClips={setTranscribedClips}
               isSubmitting={isSubmitting}
-              onSubmit={handleWebhookSubmit}
+              onSubmit={handleFormSubmit}
               onCancel={handleCancelRequest}
               packImages={industrialPackImages}
               setPackImages={setIndustrialPackImages}
@@ -1851,7 +2277,7 @@ Provide your response as a single JSON object. For example: {"brandName": "Brand
               transcribedClips={transcribedClips}
               setTranscribedClips={setTranscribedClips}
               isSubmitting={isSubmitting}
-              onSubmit={handleWebhookSubmit}
+              onSubmit={handleFormSubmit}
               onCancel={handleCancelRequest}
               selectedSalesperson={selectedSalesperson}
               onAcceptAllSuggestions={handleAcceptAllSuggestions}
@@ -1873,7 +2299,7 @@ Provide your response as a single JSON object. For example: {"brandName": "Brand
               transcribedClips={transcribedClips}
               setTranscribedClips={setTranscribedClips}
               isSubmitting={isSubmitting}
-              onSubmit={handleWebhookSubmit}
+              onSubmit={handleFormSubmit}
               onCancel={handleCancelRequest}
               selectedSalesperson={selectedSalesperson}
               onAcceptAllSuggestions={handleAcceptAllSuggestions}
@@ -1895,13 +2321,30 @@ Provide your response as a single JSON object. For example: {"brandName": "Brand
               transcribedClips={transcribedClips}
               setTranscribedClips={setTranscribedClips}
               isSubmitting={isSubmitting}
-              onSubmit={handleWebhookSubmit}
+              onSubmit={handleFormSubmit}
               onCancel={handleCancelRequest}
               selectedSalesperson={selectedSalesperson}
               onAcceptAllSuggestions={handleAcceptAllSuggestions}
             />
           )}
+          </div>
+          </RepeatChangeTickContext.Provider>
 
+          {repeatFlow && (
+            <div className="mt-6">
+              <RepeatFlowAction
+                lang={lang}
+                flow={repeatFlow}
+                onToObjectives={handleRepeatToObjectives}
+                onKeepPositioning={handleRepeatKeepPositioning}
+                onGeneratePositioning={handleRepeatGeneratePositioning}
+                isBusy={isStartingRepeat || isSubmitting}
+                busyText={isStartingRepeat ? existingClientTranslations.starting : undefined}
+                error={repeatError}
+                onGoToQuestions={() => document.getElementById('repeat-objectives')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+              />
+            </div>
+          )}
 
         </>
       )}
@@ -1913,8 +2356,11 @@ Provide your response as a single JSON object. For example: {"brandName": "Brand
         </div>
       )}
 
-      {brandDescriptionResponse && (
+      {/* In a repeat campaign the old results stay hidden until the flow's questions are answered. A generated
+          description shows first on its own ('description'), with "Go to Worlds Stage" under it. */}
+      {brandDescriptionResponse && !(repeatFlow && repeatFlow.step !== 'done' && repeatFlow.step !== 'description') && (
         <>
+          <div id="positioning-section" />
           <PositioningStatement
             brandDescriptionResponse={brandDescriptionResponse}
             isEditingPositioning={isEditingPositioning}
@@ -1944,7 +2390,7 @@ Provide your response as a single JSON object. For example: {"brandName": "Brand
             lang={lang}
             rewriteDescription={handleRewriteDescription}
             onPositioningUpdate={handleUpdatePositioning}
-            handleGenerateWorlds={handleGenerateWorlds}
+            handleGenerateWorlds={repeatFlow?.step === 'description' ? undefined : handleGenerateWorldsInFlow}
             isGeneratingWorlds={isGeneratingWorlds}
             hasWorlds={worlds.length > 0}
             previousPositioning={previousPositioning}
@@ -1952,9 +2398,13 @@ Provide your response as a single JSON object. For example: {"brandName": "Brand
             setIsViewingPreviousPositioning={setIsViewingPreviousPositioning}
           />
 
+          {repeatFlow?.step === 'description' && (
+            <RepeatGoToWorlds lang={lang} onClick={() => finishRepeatQuestions('worlds-section')} disabled={isSubmitting || isEditingPositioning} />
+          )}
+
           {/* World Generation Section - Only show when worlds are generated */}
-          {worlds.length > 0 && (
-            <div className="mt-8 bg-white p-5 sm:p-6 rounded-lg shadow-md animate-fade-in border-t-4 border-emerald-600">
+          {worlds.length > 0 && repeatFlow?.step !== 'description' && (
+            <div id="worlds-section" className="mt-8 bg-white p-5 sm:p-6 rounded-lg shadow-md animate-fade-in border-t-4 border-emerald-600">
               <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-6 gap-4">
                 <div className="flex items-center gap-3">
                   <h2 className="text-2xl font-bold text-slate-900">Brand Worlds</h2>
@@ -2254,6 +2704,8 @@ Provide your response as a single JSON object. For example: {"brandName": "Brand
                               setWorldSaveSuccess(false);
                               try {
                                 const context = getFullContext();
+                                // Repeat campaign: the carried-over worlds go into the new session's Worlds column first.
+                                if (context) await saveRepeatOldWorlds(context);
                                 const rankedWorlds = worlds.filter(w => (w.ranking || 0) > 0).sort((a, b) => (a.ranking || 0) - (b.ranking || 0));
 
                                 const rankingsMap: Record<string, string> = {};
@@ -2368,8 +2820,36 @@ Provide your response as a single JSON object. For example: {"brandName": "Brand
         isSearching={isSearching}
         isLoadingFullSubmission={isLoadingFullSubmission}
         error={searchError}
-        searchDiscussions={searchDiscussions}
+        searchDiscussions={searchClients}
         category={category}
+        defaultFilter="new"
+        filterOptions={['new']}
+      />
+
+      {/* Existing client list: the same search, with All / Repeat / New. A salesperson starts a new repeat campaign
+          from the row they pick (a repeat row too, for a 3rd campaign). A script account opens it on Repeat: a repeat
+          row continues that campaign (the review view, same session); a new row starts a repeat campaign. */}
+      <LoadResponsesModal
+        isOpen={isExistingModalOpen}
+        onClose={() => setIsExistingModalOpen(false)}
+        onLoad={(submission) => isScriptAccount && submission.isRepeat
+          ? loadFullSubmission(submission)
+          : loadFullSubmission(submission, { asRepeat: true })}
+        lang={lang}
+        regions={REGIONS}
+        regionSalespersons={REGION_SALESPERSONS}
+        selectedRegion={selectedRegion}
+        selectedSalesperson={selectedSalesperson}
+        searchResults={searchResults}
+        isLoadingUsers={false}
+        isSearching={isSearching}
+        isLoadingFullSubmission={isLoadingFullSubmission}
+        error={searchError}
+        searchDiscussions={searchClients}
+        category={category}
+        title={existingClientTranslations.modalTitle}
+        loadLabel={existingClientTranslations.openClient}
+        defaultFilter={isScriptAccount ? 'repeat' : 'all'}
       />
 
       {isImageViewerOpen && imageToView && (
