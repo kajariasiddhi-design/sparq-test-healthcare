@@ -146,6 +146,66 @@ const CheckRow: React.FC<{ checked: boolean; disabled?: boolean; onClick: () => 
     </button>
 );
 
+const GUIDE_SEEN_KEY = 'sparq_repeatGuideSeen';
+
+/** Each client situation and the steps to follow, in the order the flow asks for them. */
+const GUIDE_SCENARIOS: { title: MultilingualText; steps: MultilingualText[]; note?: MultilingualText }[] = [
+    { title: t.guideFresh, steps: [t.optSame, t.guideObjectivesNo, t.continueSamePositioning] },
+    { title: t.guideNewObjectives, steps: [t.optSame, t.guideObjectivesYes, t.continueSamePositioning] },
+    { title: t.guideBrandChanged, steps: [t.guideTickChange, t.guideEditForm, t.guideObjectivesNo, t.guidePictures, t.generateNewPositioning, t.continueSamePositioning] },
+    { title: t.guideBothChanged, steps: [t.guideTickChange, t.guideEditForm, t.guideObjectivesYes, t.guidePictures, t.generateNewPositioning, t.continueSamePositioning] },
+    { title: t.guideSameCharacters, steps: [t.guideRemarks], note: t.guideRemarksNote },
+];
+
+/** "Not sure what to do?": the client situations and their steps. Open the first time, folded after that. */
+const ScenarioGuide: React.FC<{ lang: Language }> = ({ lang }) => {
+    const [open, setOpen] = React.useState(() => {
+        try { return !localStorage.getItem(GUIDE_SEEN_KEY); } catch { return true; }
+    });
+    React.useEffect(() => {
+        try { localStorage.setItem(GUIDE_SEEN_KEY, '1'); } catch { /* private mode: it just opens every time */ }
+    }, []);
+
+    return (
+        <div className="bg-amber-50 border border-amber-200 rounded-2xl shadow-sm">
+            <button
+                type="button"
+                onClick={() => setOpen(o => !o)}
+                aria-expanded={open}
+                className="w-full flex items-center gap-2 px-5 py-3 text-left"
+            >
+                <span className="w-6 h-6 rounded-full bg-amber-500 text-white text-sm font-bold flex items-center justify-center flex-shrink-0">?</span>
+                <span className="flex-1 text-[15px] font-semibold text-amber-900"><TranslatedText lang={lang} text={t.guideTitle} /></span>
+                <svg className={`w-5 h-5 text-amber-700 transition-transform ${open ? 'rotate-180' : ''}`} viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.17l3.71-3.94a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clipRule="evenodd" /></svg>
+            </button>
+            {open && (
+                <ol className="px-5 pb-4 space-y-3 animate-fade-in">
+                    {GUIDE_SCENARIOS.map((scenario, i) => (
+                        <li key={i} className="bg-white border border-amber-100 rounded-xl p-3">
+                            <div className="flex items-baseline gap-1.5 text-sm font-semibold text-slate-900 mb-2">
+                                <span className="text-amber-700">{i + 1}.</span>
+                                <TranslatedText lang={lang} text={scenario.title} />
+                            </div>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                                {scenario.steps.map((step, j) => (
+                                    <React.Fragment key={j}>
+                                        {j > 0 && <span className="text-slate-400 text-sm" aria-hidden="true">→</span>}
+                                        <span className="text-[13px] text-slate-700 bg-slate-50 border border-slate-200 rounded-full px-2.5 py-1">
+                                            <TranslatedText lang={lang} text={step} className="inline" />
+                                        </span>
+                                    </React.Fragment>
+                                ))}
+                            </div>
+                            {scenario.note && (
+                                <p className="mt-2 text-[13px] text-slate-500"><TranslatedText lang={lang} text={scenario.note} /></p>
+                            )}
+                        </li>
+                    ))}
+                </ol>
+            )}
+        </div>
+    );
+};
 
 interface ExistingClientFlowProps {
     lang: Language;
@@ -202,6 +262,8 @@ const ExistingClientFlow: React.FC<Pick<ExistingClientFlowProps, 'lang' | 'flow'
                     <TranslatedText lang={lang} text={t.reviewIntro} />
                 </p>
             )}
+
+            <ScenarioGuide lang={lang} />
 
             {/* Stage 1: brand positioning */}
             <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 shadow-sm">
