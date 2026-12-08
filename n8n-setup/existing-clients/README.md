@@ -1,53 +1,90 @@
 # Existing clients (repeat campaigns): n8n setup
 
-Written 2 Dec 2026, updated 4 Dec (one repeat tag; the picker also lists repeat campaigns). Built from the
+Written 2 Dec 2026. Last updated 8 Dec: both lists use one search, the two Start/Continue buttons are gone,
+salespeople can open their past repeat campaigns, and there's a scenario guide. Built from the
 **11 Nov workflow export** (`Sparq-test_healthcare (1).json`). Check node names and base/table IDs against the
 workflow you're editing before pasting.
 
 Everything here is **additive**. The existing app never sends these actions or keys, so nothing it sends or
 receives changes. The only edits to existing nodes are one new rule each on `Switch2`, `Switch` and
-`Generate Switch`. Each matches only a new action name.
+`Generate Switch`, plus three new fields on each `Set <Category> Values`. Each rule matches only a new action
+name, and the existing app never sends the new fields' keys.
 
 ## How it works
 
 - Every repeat campaign (2nd, 3rd, 10th…) runs under a **new App Session ID**. Older campaigns' rows are never
   written to.
-- Its brand positioning row is tagged **Action = `generate_description_repeat_client`**, whether the positioning
-  was kept or generated again. Today's `Filter for Positionings` only lets `generate_description` and blank
-  through, so repeat campaigns never show in today's Load Past Responses.
-- **Salespeople**, Existing client: the picker lists the same rows as Load Past Responses **plus** every repeat
-  campaign (tagged "Repeat campaign" in the app). For a 3rd campaign, they open the 2nd one, so it starts from
-  the 2nd campaign's positioning, answers and worlds.
-- **Accounts that pick it up after the salesperson** (pillar or story access: Krithika Narayanan, and since 4 Dec
-  the pillar-only accounts such as Yogesh Kapil), Existing client: two choices. **Start a repeat campaign** works exactly like the salesperson picker. **Continue a repeat campaign**
-  lists repeat campaigns only; opening one continues that campaign's session, like Load Past Responses.
+- Its brand description row is tagged **Action = `generate_description_repeat_client`**, whether the
+  description was kept or generated again.
+- **Both lists use `search_clients`** (A). Each list's filter and search box run in the app on its results:
+  - **Load Past Responses** shows **New** rows only (no repeat campaigns, no filter buttons). It sits under
+    New client on the front page, and in a new client's form header. It's hidden during a repeat campaign.
+  - **Existing client** opens the same list with an **All / Repeat / New** filter. Repeat rows carry a
+    "Repeat campaign" tag; New rows carry none.
+- What each account sees in the Existing client list:
+
+  | | Opens on | New row | Repeat row |
+  |---|---|---|---|
+  | **Salespeople** (world access) | All | "Open this client": starts a repeat campaign | Two buttons: "Open this campaign" (review view, same session) and "Start a new campaign from it" |
+  | **Script accounts** (pillar or story access, e.g. Krithika Narayanan; built as access level ≠ world only) | Repeat | "Open this client": starts a repeat campaign | "Open this client": review view, same session |
+
+- **Review view**: opening a repeat campaign shows what the salesperson answered (read-only) and the form,
+  with the questions they marked as changed highlighted. The form stays editable. Regenerating the brand
+  description there still uses the repeat tag, without the three "what changed" columns (D).
+- A 3rd campaign starts from the 2nd: "Start a new campaign from it" (or a script account opening it from
+  New) brings back the 2nd campaign's description, answers and worlds under another new session.
+
+## The salesperson's flow
+
+**Nothing is sent until both questions are answered**, so the one brand description row already holds the final
+form, the final ad objectives and what changed.
+
+1. **Brand description from the last campaign** shows, with "View the form filled last time" (read-only, folds
+   away). **Has anything changed in your brand?** Either "Brand remains the same", or one or more changes ticked:
+   target audience, promise of the brand, Others. For Others, a "Changed" tick sits next to each form question.
+   With a change, the full form opens at the matching questions, and "Continue to ad objectives" sits at its end.
+   If no description was saved last time, "Brand remains the same" can't be picked.
+2. **Change in ad objectives?** The form's objective questions show, locked unless "Yes". Once answered, the
+   form's last section shows under them (salesperson details, customer ID; pack images only when the brand
+   changed).
+3. **Brand remains the same**: "Go to Worlds Stage" sends the call with `keep_positioning: "yes"`, then the old
+   worlds show.
+   **Brand changed**: "Generate Description" sends the call with `keep_positioning: "no"` (pack images
+   included). The new description shows under it, then "Go to Worlds Stage" opens the old worlds. Both
+   cases show the old worlds unranked, with the recommendation. The salesperson ranks them, can add a custom world
+   or regenerate, and presses Save Rankings.
+
+A collapsible **"Not sure what to do?"** card at the top of the flow lists five client situations and their
+steps. It stays folded until the salesperson opens it. It's app-only text (5 languages), no n8n.
+
+| Situation | Steps |
+|---|---|
+| Just a fresh creative | Brand remains the same → Ad objectives: No → Go to Worlds Stage |
+| Same brand, new ad objectives | Brand remains the same → Ad objectives: Yes, edit them → Go to Worlds Stage |
+| Brand changed, same ad objectives | Tick what changed → edit the highlighted questions → Ad objectives: No → upload pictures if any → Generate Description → Go to Worlds Stage |
+| Brand and ad objectives both changed | Tick what changed → edit the highlighted questions → Ad objectives: Yes, edit them → upload pictures if any → Generate Description → Go to Worlds Stage |
+| Same characters as the last campaign | At the Worlds stage, write it in "Optional Remarks" before saving the rankings |
+
+"Optional Remarks" is the existing box: it goes out as `optional_remarks` with `save_worlds` and lands in the
+**World Remarks** column. It's a note for the team only. No world, pillar or story agent reads it (decided 8 Dec;
+using it in generation is for a later stage).
 
 ## What the app sends
 
 | Action | When | n8n change |
 |---|---|---|
-| `search_clients` | "Find responses" in both Load Past Responses and the Existing client picker (from 7 Dec; Load Past Responses used `search_discussions` before). The All / Repeat / New filter and the search box work on its results in the app. `repeat_only` is no longer sent | **New route** (A) |
-| `generate_description_repeat_client` + `keep_positioning: "no"` | After both questions, positioning **changed** (and any regenerate in a repeat campaign) | **New Generate Switch rule** (B) |
-| `generate_description_repeat_client` + `keep_positioning: "yes"` | After both questions, positioning **remains the same** | None: no rule matches, no agent runs (B) |
-| `save_edits_positioning` | Straight after "remains the same", with the old positioning as `edited` | None, existing route |
+| `search_clients` | "Find Responses" in Load Past Responses and in the Existing client list. `repeat_only` is no longer sent (since 7 Dec) | **New route** (A) |
+| `generate_description_repeat_client` + `keep_positioning: "no"` | "Generate Description" (brand changed), and any regenerate in a repeat campaign | **New Generate Switch rule** (B) |
+| `generate_description_repeat_client` + `keep_positioning: "yes"` | "Go to Worlds Stage" when the brand remains the same | None: no rule matches, no agent runs (B) |
+| `save_edits_positioning` | Straight after the `keep_positioning: "yes"` call, with the old description as `edited` | None, existing route |
 | `save_repeat_worlds` | With **Save Rankings**, before `save_worlds`, when the old worlds are still the ones on screen | **New rule + one Set node** (C) |
-
-The salesperson's flow (changed 4 Dec). **Nothing is sent until both questions are answered**, so the one
-positioning row already holds the final form, the final ad objectives and what changed:
-1. **Brand positioning changed?** "Remains the same", or the changes ticked (Others: a "Changed" tick next to
-   each form question). With a change, the full form opens; "Continue to ad objectives" at its end.
-2. **Ad objectives changed?** The form's objective questions show, locked unless "Yes".
-3. **Then** "Continue with the same brand positioning" or "Generate new brand positioning" sends the
-   positioning call. The brand positioning (old or new) shows, then the old worlds (kept or changed
-   positioning), unranked, with the recommendation. The salesperson ranks them and presses Save Rankings. Pillar
-   and story accounts pick it up with "Continue a repeat campaign".
 
 `keep_positioning` is only read by the Generate Switch rule. It is not a column and is not written to Airtable.
 
-## A. `search_clients`: the Existing client search
+## A. `search_clients`: the search behind both lists
 
-A copy of the Load Past Responses search with a different filter. The original `Filter for Positionings` is
-**not touched**.
+A copy of the Load Past Responses search with a different filter. The original `Filter for Positionings` (behind
+`search_discussions`) is **not touched**, so the existing app's Load Past Responses is unchanged.
 
 1. Paste `search-clients-nodes.json` onto the canvas. It holds 12 nodes: `Clients Category Switch` → five
    `Search <Category> clients` → `If Client Date Exists` → `Filter Clients by Date` →
@@ -55,7 +92,7 @@ A copy of the Load Past Responses search with a different filter. The original `
 2. In `Switch2`, add a rule: `{{ $json.body.action }}` **equals** `search_clients`. Connect its new output to
    `Clients Category Switch`.
 3. On the five `Search <Category> clients` nodes, re-select the Airtable credential. The base and table are
-   copied from the 11 Nov export:
+   copied from the 11 Nov export (test bases); on another workflow, use that workflow's own:
 
    | Category | Base | Table |
    |---|---|---|
@@ -68,13 +105,13 @@ A copy of the Load Past Responses search with a different filter. The original `
 `Filter for Client Positionings` keeps a row when **either** is true:
 1. `{{ $json.Action }}` equals `generate_description_repeat_client` (every repeat campaign), or
 2. `{{ $('Webhook').item.json.body.form_data.repeat_only !== true && ($json.Action === 'generate_description' || !$json.Action) }}`
-   is true (the rows today's search shows). The app stopped sending `repeat_only` on 7 Dec, so this is always
-   on; the check can stay as it is. "Blank"
-   here also covers a row where Airtable leaves the Action field out.
+   is true (the rows today's search shows). The app no longer sends `repeat_only`, so this is always on; the
+   check can stay. "Blank" also covers a row where Airtable leaves the Action field out. On another workflow,
+   make condition 2 let through the same rows as that workflow's own `Filter for Positionings`.
 
 Two things differ from Code4 in `Shape Client Results`:
-- It also returns `action`, so the app can tag repeat campaigns.
-- It falls back to `Updated Positioning` when `Positioning` is empty, which is the case when the positioning was
+- It also returns `action`, so the app can tell repeat campaigns from new entries.
+- It falls back to `Updated Positioning` when `Positioning` is empty, which is the case when the description was
   kept.
 
 ## B. `generate_description_repeat_client`: one new Generate Switch rule
@@ -85,7 +122,7 @@ full row with **Action = `generate_description_repeat_client`**. The Record node
 Airtable adds the new value to the Action single-select by itself.
 
 The same item reaches `<Category> Agent Setup` → `Generate Switch`. Today's rules use **equals**, so none
-matches the new action. Add one rule so a changed positioning runs the positioning agent:
+matches the new action. Add one rule so a changed brand runs the positioning agent:
 
 1. In `Generate Switch`, click **Add Routing Rule** and fill in its one condition:
    - Value 1 (switch it to **Expression**):
@@ -122,13 +159,13 @@ same as for generated worlds. Custom worlds also carry `"is_custom": true`.
 **When:** with **Save Rankings**, just before the existing `save_worlds` (World Preferences), and only while the
 old worlds are still the ones on screen. Custom worlds added by then go in too. If the salesperson regenerates
 worlds instead, `generate_worlds` writes the new ones and this call isn't sent. It isn't sent straight after the
-positioning because, for a changed positioning, n8n replies before it writes the session's row (see D), so a
+description because, for a changed brand, n8n replies before it writes the session's row (see D), so a
 session-wide save sent right away could create a stray row.
 
 ## D. What changed: three new columns on the repeat campaign's row
 
-Added 4 Dec. The repeat campaign's positioning call (`generate_description_repeat_client`, kept or changed)
-now also sends, inside `form_data`:
+The repeat campaign's description call (`generate_description_repeat_client`, kept or changed) also sends,
+inside `form_data`:
 
 | Key | Column | Values |
 |---|---|---|
@@ -136,15 +173,15 @@ now also sends, inside `form_data`:
 | `objectives_changed` | **Objectives Changed** | `Yes` or `No` |
 | `previous_session_id` | **Previous Session ID** | App Session ID of the campaign it started from |
 
-The positioning call is sent only once both questions are answered, so all three are known. While the flow
-runs, the form's own Generate button is hidden; the flow's button under the form ends each step.
-A script account that continues a repeat campaign and regenerates its positioning sends none of them.
+The call is sent only once both questions are answered, so all three are known. While the flow runs, the form's
+own Generate button is hidden; the flow's button under the form ends each step. Regenerating from the review
+view sends none of them.
 
-These go on the row as it is created, not through a separate save call: for a changed positioning the
-workflow replies before `Record <Category> Inputs` writes the row (executionOrder v1, `Agent Setup` sits above
-it), so a save sent straight after the reply could arrive before the row exists and create a stray row.
+These go on the row as it is created, not through a separate save call: for a changed brand the workflow
+replies before `Record <Category> Inputs` writes the row (executionOrder v1, `Agent Setup` sits above it), so a
+save sent straight after the reply could arrive before the row exists and create a stray row.
 
-1. **First**, in all five test bases (FMCG, Industrial, Lifestyle, Organised Retail, Healthcare), add three
+1. **First**, in all five bases (FMCG, Industrial, Lifestyle, Organised Retail, Healthcare), add three
    **Single line text** columns: `Positioning Change`, `Objectives Changed`, `Previous Session ID`. Spelling
    and capitals must match exactly. Do this before step 2: if n8n writes a column Airtable doesn't have, the
    row write fails, for the existing app too.
@@ -161,33 +198,33 @@ it), so a save sent straight after the reply could arrive before the row exists 
 
 ## Test checklist
 
-Salesperson account (not full access):
-- [ ] Existing client → category + salesperson → Find responses lists the same rows as Load Past Responses.
-- [ ] Open one, choose **Brand positioning remains the same** → Continue → No → Continue with the same brand
-      positioning. The old positioning shows, then the old worlds. In Airtable the new session has a row with
-      Action `generate_description_repeat_client` and the old positioning in Updated Positioning. No
-      positioning agent ran (check the n8n execution).
-- [ ] Rank a world → Save Rankings. The new session's rows get the old worlds in Worlds, then World Preferences.
+Lists:
+- [ ] New client → Load Past Responses → Find Responses lists new entries only, no repeat campaigns, no filter
+      buttons. The search box narrows the results.
+- [ ] Existing client → category + salesperson → Find Responses: All / Repeat / New counts add up; repeat
+      campaigns carry the "Repeat campaign" tag.
+
+Salesperson account (world access):
+- [ ] The list opens on All. The "Not sure what to do?" card is folded; clicking it opens the five situations.
+- [ ] Open a New row → **Brand remains the same** → Continue → No → **Go to Worlds Stage**. The old description
+      shows, then the old worlds. In Airtable the new session has a row with Action
+      `generate_description_repeat_client`, the old description in Updated Positioning, and Positioning Change
+      `Same` / Objectives Changed `No` / Previous Session ID = the old session. No positioning agent ran (check
+      the n8n execution). No pack images box showed.
+- [ ] Rank a world, write something in Optional Remarks → Save Rankings. The new session's rows get the old
+      worlds in Worlds, then World Preferences and World Remarks.
 - [ ] Open another, tick a change → Continue → edit in the form → Continue to ad objectives → Yes, edit 6.3 (or
-      7.3) → Generate new brand positioning. The positioning agent runs; the new session's row has Action
-      `generate_description_repeat_client` and the edited ad objectives.
-- [ ] Load Past Responses: neither repeat campaign shows.
-- [ ] Existing client → Find responses: both repeat campaigns show with a "Repeat campaign" tag.
-- [ ] **Third campaign:** open one of those repeat campaigns from Existing client. Its positioning, answers and
-      worlds come back, under another new session. Finish it; it shows in the picker too.
+      7.3) → add a pack image → **Generate Description**. The positioning agent runs; the new description shows
+      with **Go to Worlds Stage** under it, which opens the old worlds. The row has the edited ad objectives and
+      e.g. `Target audience` / `Yes` / the old session.
+- [ ] A Repeat row shows two buttons. "Open this campaign" shows the review view (same App Session ID);
+      "Start a new campaign from it" starts a 3rd campaign from it under another new session.
 - [ ] Older campaigns' rows are unchanged: same App Session ID, same Worlds and Positioning as before.
 
-- [ ] The repeat rows have Positioning Change, Objectives Changed and Previous Session ID filled in (e.g.
-      `Same` / `No` / the old session; `Target audience, Others (2.2)` / `Yes` / the old session). New-client
-      rows leave them blank.
-- [ ] Positioning changed: the new positioning shows, then the **old** worlds, with rank controls and the
-      recommendation.
-
-Pillar and story accounts (pillar or full access):
-- [ ] Existing client shows two choices: Start a repeat campaign and Continue a repeat campaign.
-- [ ] Start a repeat campaign → Find responses lists the same rows as the salesperson picker, and opening one
-      starts a new repeat campaign under a new session.
-- [ ] Continue a repeat campaign → Find responses lists **only** repeat campaigns.
-- [ ] Opening one continues that session (same App Session ID): pillars and stories land on it.
-- [ ] Regenerating the positioning there writes a row tagged `generate_description_repeat_client`, not
-      `generate_description`.
+Script accounts (pillar or story access):
+- [ ] Existing client opens the list on Repeat. No Start/Continue buttons.
+- [ ] A Repeat row → "Open this client" continues that session (same App Session ID): the review view shows,
+      and pillars and stories land on it.
+- [ ] Regenerating the description there writes a row tagged `generate_description_repeat_client`, not
+      `generate_description`, with the three change columns blank.
+- [ ] A New row (switch the filter to New) → "Open this client" starts a repeat campaign under a new session.

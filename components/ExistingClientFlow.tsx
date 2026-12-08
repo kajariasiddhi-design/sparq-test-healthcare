@@ -146,8 +146,6 @@ const CheckRow: React.FC<{ checked: boolean; disabled?: boolean; onClick: () => 
     </button>
 );
 
-const GUIDE_SEEN_KEY = 'sparq_repeatGuideSeen';
-
 /** Each client situation and the steps to follow, in the order the flow asks for them. */
 const GUIDE_SCENARIOS: { title: MultilingualText; steps: MultilingualText[]; note?: MultilingualText }[] = [
     { title: t.guideFresh, steps: [t.optSame, t.guideObjectivesNo, t.continueSamePositioning] },
@@ -157,14 +155,9 @@ const GUIDE_SCENARIOS: { title: MultilingualText; steps: MultilingualText[]; not
     { title: t.guideSameCharacters, steps: [t.guideRemarks], note: t.guideRemarksNote },
 ];
 
-/** "Not sure what to do?": the client situations and their steps. Open the first time, folded after that. */
+/** "Not sure what to do?": the client situations and their steps. Folded by default; the salesperson opens it if needed. */
 const ScenarioGuide: React.FC<{ lang: Language }> = ({ lang }) => {
-    const [open, setOpen] = React.useState(() => {
-        try { return !localStorage.getItem(GUIDE_SEEN_KEY); } catch { return true; }
-    });
-    React.useEffect(() => {
-        try { localStorage.setItem(GUIDE_SEEN_KEY, '1'); } catch { /* private mode: it just opens every time */ }
-    }, []);
+    const [open, setOpen] = React.useState(false);
 
     return (
         <div className="bg-amber-50 border border-amber-200 rounded-2xl shadow-sm">
