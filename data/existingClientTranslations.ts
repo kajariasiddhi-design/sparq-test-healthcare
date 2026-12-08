@@ -7,6 +7,8 @@ export const existingClientTranslations = {
     chooseCategory: addTranslations("Choose the category", "श्रेणी चुनें", "வகையைத் தேர்ந்தெடுக்கவும்", "వర్గాన్ని ఎంచుకోండి", "શ્રેણી પસંદ કરો"),
     modalTitle: addTranslations("Existing clients", "मौजूदा क्लाइंट", "ஏற்கனவே உள்ள வாடிக்கையாளர்கள்", "ప్రస్తుత క్లయింట్లు", "હાલના ક્લાયન્ટ"),
     openClient: addTranslations("Open this client", "यह क्लाइंट खोलें", "இந்த வாடிக்கையாளரைத் திறக்கவும்", "ఈ క్లయింట్‌ను తెరవండి", "આ ક્લાયન્ટ ખોલો"),
+    openCampaign: addTranslations("Open this campaign", "यह कैंपेन खोलें", "இந்த பிரச்சாரத்தைத் திறக்கவும்", "ఈ క్యాంపెయిన్‌ను తెరవండి", "આ કેમ્પેઇન ખોલો"),
+    startFromCampaign: addTranslations("Start a new campaign from it", "इससे नया कैंपेन शुरू करें", "இதிலிருந்து புதிய பிரச்சாரத்தைத் தொடங்கவும்", "దీని నుండి కొత్త క్యాంపెయిన్ ప్రారంభించండి", "આમાંથી નવું કેમ્પેઇન શરૂ કરો"),
     repeatTag: addTranslations("Repeat campaign", "दोबारा कैंपेन", "மீண்டும் பிரச்சாரம்", "మళ్లీ క్యాంపెయిన్", "ફરીથી કેમ્પેઇન"),
     filterLabel: addTranslations("Show", "दिखाएं", "காட்டு", "చూపించు", "બતાવો"),
     filterAll: addTranslations("All", "सभी", "அனைத்தும்", "అన్నీ", "બધા"),

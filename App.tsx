@@ -2826,9 +2826,10 @@ Provide your response as a single JSON object. For example: {"brandName": "Brand
         filterOptions={['new']}
       />
 
-      {/* Existing client list: the same search, with All / Repeat / New. A salesperson starts a new repeat campaign
-          from the row they pick (a repeat row too, for a 3rd campaign). A script account opens it on Repeat: a repeat
-          row continues that campaign (the review view, same session); a new row starts a repeat campaign. */}
+      {/* Existing client list: the same search, with All / Repeat / New. A new row starts a repeat campaign. A repeat
+          row: a script account (list opens on Repeat) continues that campaign (the review view, same session); a
+          salesperson chooses "Open this campaign" (the same review view) or "Start a new campaign from it" (a 3rd
+          campaign). */}
       <LoadResponsesModal
         isOpen={isExistingModalOpen}
         onClose={() => setIsExistingModalOpen(false)}
@@ -2850,6 +2851,17 @@ Provide your response as a single JSON object. For example: {"brandName": "Brand
         title={existingClientTranslations.modalTitle}
         loadLabel={existingClientTranslations.openClient}
         defaultFilter={isScriptAccount ? 'repeat' : 'all'}
+        actionsFor={(submission) => submission.isRepeat && !isScriptAccount
+          ? [
+              { label: existingClientTranslations.openCampaign, onLoad: () => loadFullSubmission(submission) },
+              { label: existingClientTranslations.startFromCampaign, onLoad: () => loadFullSubmission(submission, { asRepeat: true }) },
+            ]
+          : [{
+              label: existingClientTranslations.openClient,
+              onLoad: () => isScriptAccount && submission.isRepeat
+                ? loadFullSubmission(submission)
+                : loadFullSubmission(submission, { asRepeat: true }),
+            }]}
       />
 
       {isImageViewerOpen && imageToView && (

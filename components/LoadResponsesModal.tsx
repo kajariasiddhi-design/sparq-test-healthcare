@@ -33,6 +33,12 @@ interface LoadResponsesModalProps {
      * buttons and the list shows only those entries.
      */
     filterOptions?: ResponseFilter[];
+    /**
+     * The buttons for the selected entry, when they depend on it (the Existing client list: a salesperson's Repeat
+     * entry gets "Open this campaign" and "Start a new campaign from it"). The first is the main button. Without it,
+     * one button with loadLabel calls onLoad.
+     */
+    actionsFor?: (submission: PastSubmission) => { label: MultilingualText; onLoad: () => void }[];
 }
 
 const FILTERS: { key: ResponseFilter; label: MultilingualText }[] = [
@@ -48,7 +54,7 @@ const LoadResponsesModal: React.FC<LoadResponsesModalProps> = ({
     isOpen, onClose, onLoad, lang, regions, regionSalespersons,
     selectedRegion, selectedSalesperson, searchResults,
     isLoadingUsers, isSearching, isLoadingFullSubmission, error, searchDiscussions, category, title, loadLabel,
-    defaultFilter = 'all', filterOptions = ['all', 'repeat', 'new']
+    defaultFilter = 'all', filterOptions = ['all', 'repeat', 'new'], actionsFor
 }) => {
     const filters = FILTERS.filter(f => filterOptions.includes(f.key));
     const showFilters = filters.length > 1;
@@ -101,13 +107,14 @@ const LoadResponsesModal: React.FC<LoadResponsesModalProps> = ({
         searchDiscussions(searchDate, searchSalesperson, searchCategory);
     };
 
-    const handleLoad = () => {
-        if (selectedSubmission) onLoad(selectedSubmission);
-    };
+    const modalTranslations = translations.loadResponsesModal;
+    // The buttons under the list: one by default, or what actionsFor gives for the selected entry.
+    const actions = selectedSubmission && actionsFor
+        ? actionsFor(selectedSubmission)
+        : [{ label: loadLabel || modalTranslations.useThisResponse, onLoad: () => { if (selectedSubmission) onLoad(selectedSubmission); } }];
+    const [clickedAction, setClickedAction] = useState(0);
 
     if (!isOpen) return null;
-
-    const modalTranslations = translations.loadResponsesModal;
 
     return (
         <div className="modal-overlay" onClick={onClose}>
@@ -280,24 +287,29 @@ const LoadResponsesModal: React.FC<LoadResponsesModalProps> = ({
                     )}
                 </div>
 
-                <div className="mt-4 flex-shrink-0">
+                <div className="mt-4 flex-shrink-0 flex flex-col sm:flex-row gap-3">
+                    {actions.map((action, i) => (
                     <button
-                        onClick={handleLoad}
+                        key={i}
+                        onClick={() => { setClickedAction(i); action.onLoad(); }}
                         disabled={!selectedSubmission || isLoadingFullSubmission}
-                        className="w-full px-8 py-3 bg-green-600 text-white font-medium rounded-md shadow hover:bg-green-700 disabled:bg-slate-400 flex justify-center items-center"
+                        className={`flex-1 px-8 py-3 font-medium rounded-md shadow flex justify-center items-center ${i === 0
+                            ? 'bg-green-600 text-white hover:bg-green-700 disabled:bg-slate-400'
+                            : 'bg-white text-green-700 border border-green-600 hover:bg-green-50 disabled:border-slate-300 disabled:text-slate-400'}`}
                     >
-                        {isLoadingFullSubmission ? (
+                        {isLoadingFullSubmission && clickedAction === i ? (
                             <div
-                                className="animate-spin rounded-full h-5 w-5 border-b-2 border-white"
+                                className={`animate-spin rounded-full h-5 w-5 border-b-2 ${i === 0 ? 'border-white' : 'border-green-600'}`}
                                 role="status"
                                 aria-live="polite"
                             >
                                 <span className="sr-only">Loading...</span>
                             </div>
                         ) : (
-                            <TranslatedText lang={lang} text={loadLabel || modalTranslations.useThisResponse} />
+                            <TranslatedText lang={lang} text={action.label} />
                         )}
                     </button>
+                    ))}
                 </div>
             </div>
         </div>
